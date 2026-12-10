@@ -11,6 +11,19 @@
 
 Upload the PDFs (or PPTX) to a Drive folder, set sharing to “Anyone with the link can view”, then paste the two links into the form. Use the GitHub repository URL for the third field.
 
+## Ready-to-paste links (public repository, no upload needed)
+
+The repository is public, so these work as submission links today:
+
+- Solution presentation (5 slides):
+  `https://github.com/chandhu2k3/Marico_voiceagent/blob/main/docs/presentation/MARICO_Solution_Presentation.pdf`
+- Scalability approach (3 slides):
+  `https://github.com/chandhu2k3/Marico_voiceagent/blob/main/docs/presentation/MARICO_Scalability_Approach.pdf`
+- GitHub repository:
+  `https://github.com/chandhu2k3/Marico_voiceagent`
+
+Preferred: upload the two PDFs to Drive so a reviewer sees a file preview without leaving the form; the repository links above are the fallback if Drive is not available before the deadline.
+
 ## GitHub repository
 
 The repository already has an `origin` remote:
@@ -92,7 +105,8 @@ The repository must contain the working prototype, tests, migrations, docs and t
 
 - [ ] Two PDFs uploaded to Drive, sharing on.
 - [ ] Form links pasted for scalability and solution.
-- [ ] GitHub repo pushed and public (or accessible to reviewers).
+- [x] GitHub repo pushed and public — `88a2ec7` on `main`, verified against `origin`.
+- [ ] Two PDFs uploaded to Drive, or repository links used instead.
 - [ ] `.env` and secrets not committed.
 - [ ] `pytest -q` 94 passed, frontend build passed.
 - [ ] Deck opens in PowerPoint/PDF without overflow.

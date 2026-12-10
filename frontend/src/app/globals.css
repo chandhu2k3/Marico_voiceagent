@@ -1,0 +1,136 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --page: #020617;
+  --foreground: #e2e8f0;
+  --muted: #94a3b8;
+  --line: #1e293b;
+  --accent: #22d3ee;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--foreground);
+  font-family:
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    "Helvetica Neue",
+    Arial,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: inherit;
+}
+
+::selection {
+  background: var(--accent);
+  color: #020617;
+}
+
+/* The operations shell is deliberately monochrome. Amber, rose and emerald
+   remain for alerts, failures and confirmed states so those stay significant. */
+.mono-dashboard {
+  background: #050505;
+  color: #f5f5f5;
+}
+
+.mono-dashboard [class*="bg-slate-900"] {
+  background-color: #0a0a0a !important;
+}
+
+.mono-dashboard [class*="bg-slate-950"] {
+  background-color: #000000 !important;
+}
+
+.mono-dashboard [class*="bg-slate-800"] {
+  background-color: #171717 !important;
+}
+
+.mono-dashboard [class*="border-slate-8"] {
+  border-color: #262626 !important;
+}
+
+.mono-dashboard [class*="border-slate-7"] {
+  border-color: #333333 !important;
+}
+
+.mono-dashboard [class*="border-slate-6"] {
+  border-color: #404040 !important;
+}
+
+.mono-dashboard [class*="text-cyan"] {
+  color: #e5e5e5 !important;
+}
+
+.mono-dashboard [class*="border-cyan"] {
+  border-color: #525252 !important;
+}
+
+.mono-dashboard [class*="bg-cyan-500"] {
+  background-color: #f5f5f5 !important;
+  color: #050505 !important;
+}
+
+/* Tinted accent panels become dark neutral instead of white. */
+.mono-dashboard [class*="bg-cyan-500/"] {
+  background-color: #171717 !important;
+  color: #e5e5e5 !important;
+}
+
+.mono-dashboard [class*="hover:bg-cyan"]:hover {
+  background-color: #d4d4d4 !important;
+}
+
+.mono-dashboard [class*="hover:text-cyan"]:hover {
+  color: #ffffff !important;
+}
+
+.mono-dashboard [class*="hover:border-cyan"]:hover {
+  border-color: #737373 !important;
+}
+
+.mono-dashboard input,
+.mono-dashboard select,
+.mono-dashboard textarea {
+  background-color: #050505 !important;
+  border-color: #333333 !important;
+  color: #f5f5f5 !important;
+}
+
+.mono-dashboard input:focus,
+.mono-dashboard select:focus,
+.mono-dashboard textarea:focus {
+  border-color: #e5e5e5 !important;
+  outline: none;
+}
+
+.mono-dashboard [class*="text-slate-50"],
+.mono-dashboard [class*="text-slate-100"],
+.mono-dashboard [class*="text-slate-200"] {
+  color: #f5f5f5 !important;
+}
+
+.mono-dashboard [class*="text-slate-400"],
+.mono-dashboard [class*="text-slate-500"] {
+  color: #a3a3a3 !important;
+}
+
+.mono-dashboard [class*="text-slate-600"] {
+  color: #737373 !important;
+}

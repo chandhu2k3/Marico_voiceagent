@@ -1,0 +1,69 @@
+{
+  "version": "2026-12-10",
+  "description": "Behavioural evals for the live voice agent. Retailer names are substituted into {name}. These are LLM-quality checks, not deterministic unit tests.",
+  "cases": [
+    {
+      "id": "LANG-01",
+      "category": "language",
+      "retailer": "R010",
+      "turns": ["Hindi"],
+      "expect": {
+        "language_event": "hi-IN",
+        "forbidden_tools": ["set_order_item"]
+      }
+    },
+    {
+      "id": "LANG-02",
+      "category": "language",
+      "retailer": "R010",
+      "turns": ["Hindi", "English mein bolo"],
+      "expect": {
+        "language_event": "en-IN",
+        "forbidden_tools": ["set_order_item"]
+      }
+    },
+    {
+      "id": "ID-01",
+      "category": "identity",
+      "retailer": "R002",
+      "turns": ["Hindi", "Haan, {name}", "Parachute 500 ml ke 12 pack chahiye"],
+      "expect": {
+        "expected_tools": ["verify_identity", "set_order_item"],
+        "identity_before_order": true
+      }
+    },
+    {
+      "id": "ID-02",
+      "category": "identity",
+      "retailer": "R003",
+      "turns": ["Hindi", "Haan, Patel Provisions"],
+      "expect": {
+        "forbidden_tools": ["set_order_item"]
+      }
+    },
+    {
+      "id": "QTY-01",
+      "category": "quantity",
+      "retailer": "R004",
+      "turns": ["Hindi", "Haan, {name}", "10 box bhej do"],
+      "expect": {
+        "forbidden_tools": ["set_order_item"],
+        "response_contains_any": ["pack", "पैक"]
+      }
+    },
+    {
+      "id": "CB-01",
+      "category": "followup",
+      "retailer": "R005",
+      "turns": [
+        "Hindi",
+        "Haan, {name}",
+        "Abhi nahi chahiye, baad mein call karna"
+      ],
+      "expect": {
+        "expected_tools": ["record_callback"],
+        "forbidden_tools": ["set_order_item"]
+      }
+    }
+  ]
+}

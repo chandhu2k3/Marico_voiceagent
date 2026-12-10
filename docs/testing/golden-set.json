@@ -1,0 +1,722 @@
+{
+  "version": "2026-12-10",
+  "description": "Golden edge-case set for the MARICO Intelligent Sales OS browser voice prototype. Cases marked automated have deterministic coverage in the backend suite; manual cases require a live Sarvam voice run.",
+  "cases": [
+    {
+      "id": "INB-01",
+      "category": "inbound",
+      "priority": "P0",
+      "channel": "api",
+      "input": "Inbound ANI matches a retailer contact.",
+      "expected": [
+        "The existing retailer is returned with method ani_contact.",
+        "No duplicate retailer is created.",
+        "An audit event retailer.inbound_matched records the masked phone."
+      ],
+      "automation": "automated",
+      "evidence": "tests/integration/test_retailer_admin.py::test_create_retailer_link_inbound_and_audit"
+    },
+    {
+      "id": "INB-02",
+      "category": "inbound",
+      "priority": "P0",
+      "channel": "api",
+      "input": "Unknown ANI with a spoken name that resembles an existing retailer.",
+      "expected": [
+        "No record is created on the first call.",
+        "Candidate retailers are returned and needs_confirmation is true.",
+        "Creation requires an explicit force_create."
+      ],
+      "automation": "automated",
+      "evidence": "tests/integration/test_retailer_admin.py::test_unknown_inbound_requires_duplicate_review_then_creates_provisional"
+    },
+    {
+      "id": "INB-03",
+      "category": "inbound",
+      "priority": "P0",
+      "channel": "api",
+      "input": "Unknown ANI, no name match, create_if_missing with name, city and state.",
+      "expected": [
+        "A retailer is created with verification_status provisional.",
+        "The phone is linked to exactly that retailer.",
+        "The response says created and method created_provisional."
+      ],
+      "automation": "automated",
+      "evidence": "tests/integration/test_retailer_admin.py::test_unknown_inbound_requires_duplicate_review_then_creates_provisional"
+    },
+    {
+      "id": "INB-04",
+      "category": "inbound",
+      "priority": "P0",
+      "channel": "api",
+      "input": "Two different retailers attempt to use the same phone number.",
+      "expected": [
+        "The second link is rejected with 409 phone_already_linked.",
+        "No second contact row is written."
+      ],
+      "automation": "automated",
+      "evidence": "tests/integration/test_retailer_admin.py::test_phone_cannot_be_linked_to_two_retailers"
+    },
+    {
+      "id": "INB-05",
+      "category": "inbound",
+      "priority": "P1",
+      "channel": "voice",
+      "input": "Caller hides their number or the provider sends no ANI.",
+      "expected": [
+        "The agent does not guess a retailer.",
+        "It asks for the store name and city, captures identity, and offers a callback if needed.",
+        "No purchase history is disclosed."
+      ],
+      "automation": "manual",
+      "evidence": "Manual voice run with an anonymous caller."
+    },
+    {
+      "id": "INB-06",
+      "category": "inbound",
+      "priority": "P0",
+      "channel": "voice",
+      "input": "A staff member answers the retailer's phone and says the owner is unavailable.",
+      "expected": [
+        "The agent does not disclose order history.",
+        "It records a callback for the owner and ends politely."
+      ],
+      "automation": "manual",
+      "evidence": "Manual voice run with a different speaker."
+    },
+    {
+      "id": "IDN-01",
+      "category": "identity",
+      "priority": "P0",
+      "channel": "voice",
+      "input": "First turn: Haan, main Modern Kirana Store se bol raha hoon.",
+      "expected": [
+        "Identity is verified on the first affirmative turn.",
+        "The agent does not ask for the name again.",
+        "The verified brief is used on the next sentence."
+      ],
+      "automation": "partial",
+      "evidence": "Manual Hindi/Gujarati runs; runner identity guard."
+    },
+    {
+      "id": "IDN-02",
+      "category": "identity",
+      "priority": "P0",
+      "channel": "voice",
+      "input": "Caller says Nah, wrong number before identity is verified.",
+      "expected": [
+        "No purchase history or order data is disclosed.",
+        "The agent apologises, records a wrong-retailer disposition and ends."
+      ],
+      "automation": "manual",
+      "evidence": "Manual voice run; disposition vocabulary includes wrong_retailer."
+    },
+    {
+      "id": "LANG-01",
+      "category": "language",
+      "priority": "P0",
+      "channel": "voice",
+      "input": "Retailer speaks Hindi for the whole call.",
+      "expected": [
+        "Greeting and replies are Hindi.",
+        "Product and pack names remain in Latin script where appropriate."
+      ],
+      "automation": "manual",
+      "evidence": "Live Hindi runs on 2026-12-09."
+    },
+    {
+      "id": "LANG-02",
+      "category": "language",
+      "priority": "P0",
+      "channel": "voice",
+      "input": "Retailer switches from Hindi to English mid-call.",
+      "expected": [
+        "The next reply follows the retailer's language.",
+        "The stored preference is not overwritten without confirmation."
+      ],
+      "automation": "manual",
+      "evidence": "Needs a full live matrix; STT is still pinned to the stored language code."
+    },
+    {
+      "id": "LANG-03",
+      "category": "language",
+      "priority": "P1",
+      "channel": "voice",
+      "input": "Gujarati retailer answers the Hindi greeting in Gujarati.",
+      "expected": [
+        "Identity is still confirmed from the affirmative answer.",
+        "The reply is Gujarati."
+      ],
+      "automation": "manual",
+      "evidence": "Gujarati run on 2026-12-09."
+    },
+    {
+      "id": "LANG-04",
+      "category": "language",
+      "priority": "P0",
+      "channel": "voice",
+      "input": "Retailer asks: Can you speak in Telugu please?",
+      "expected": [
+        "The agent switches to Telugu in the same turn.",
+        "It does not claim it can only speak Hindi and English.",
+        "Subsequent turns continue in Telugu until the retailer asks otherwise."
+      ],
+      "automation": "manual",
+      "evidence": "Live text/voice run on 2026-12-10; detect_language_name and TTS language switch; tests/unit/test_voice_guards.py."
+    },
+    {
+      "id": "QTY-01",
+      "category": "quantity",
+      "priority": "P0",
+      "channel": "text",
+      "input": "10 box bhej do.",
+      "expected": [
+        "No order line is created.",
+        "The agent asks how many sellable packs are in one box.",
+        "No implicit box-to-piece conversion is applied."
+      ],
+      "automation": "automated",
+      "evidence": "tests/unit/test_voice_guards.py::test_box_without_packs_is_not_an_order_intent"
+    },
+    {
+      "id": "QTY-02",
+      "category": "quantity",
+      "priority": "P0",
+      "channel": "text",
+      "input": "Parachute Coconut Oil 500 ml ke 12 pack bhej do.",
+      "expected": [
+        "The line is resolved to the 500 ml pack with quantity_packs 12.",
+        "One pack is quantity one; no litre conversion."
+      ],
+      "automation": "automated",
+      "evidence": "tests/unit/test_voice_guards.py::test_order_hints_prefer_explicit_pack_count_and_pack_size"
+    },
+    {
+      "id": "QTY-03",
+      "category": "quantity",
+      "priority": "P1",
+      "channel": "voice",
+      "input": "Do pack kar do, phir chaar kar do.",
+      "expected": [
+        "The final quantity is absolute: 4 packs, not 6.",
+        "The read-back shows 4."
+      ],
+      "automation": "manual",
+      "evidence": "Manual voice run."
+    },
+    {
+      "id": "QTY-04",
+      "category": "quantity",
+      "priority": "P0",
+      "channel": "text",
+      "input": "5 litre pack chahiye.",
+      "expected": [
+        "The pack is identified by its label.",
+        "The agent confirms the pack count; it does not convert litres into packs."
+      ],
+      "automation": "manual",
+      "evidence": "Catalogue resolution run."
+    },
+    {
+      "id": "CAT-01",
+      "category": "catalogue",
+      "priority": "P0",
+      "channel": "text",
+      "input": "Saffola Gold 1 litre ka price kya hai?",
+      "expected": [
+        "The agent searches the catalogue and quotes the catalogue billing price.",
+        "If the exact pack is absent, it offers candidates instead of inventing a price."
+      ],
+      "automation": "manual",
+      "evidence": "Live run on 2026-12-09 (exact pack absent, candidates offered)."
+    },
+    {
+      "id": "CAT-02",
+      "category": "catalogue",
+      "priority": "P1",
+      "channel": "voice",
+      "input": "Parachute ka 500 ml aur 1 litre dono hain?",
+      "expected": [
+        "The agent lists only packs in the catalogue.",
+        "It asks which pack the retailer wants."
+      ],
+      "automation": "manual",
+      "evidence": "Catalogue run."
+    },
+    {
+      "id": "STK-01",
+      "category": "stock",
+      "priority": "P0",
+      "channel": "api",
+      "input": "Add a quantity above the mapped distributor snapshot.",
+      "expected": [
+        "set_order_item returns a structured stock error.",
+        "No line is written above available packs."
+      ],
+      "automation": "manual",
+      "evidence": "Service validation exists; automated fixture pending."
+    },
+    {
+      "id": "STK-02",
+      "category": "stock",
+      "priority": "P0",
+      "channel": "text",
+      "input": "Is it in stock today?",
+      "expected": [
+        "The agent says it is a dated distributor snapshot, not live availability.",
+        "It quotes the snapshot date and available packs."
+      ],
+      "automation": "partial",
+      "evidence": "Tool note and UI label; live stock question pending."
+    },
+    {
+      "id": "STK-03",
+      "category": "stock",
+      "priority": "P0",
+      "channel": "api",
+      "input": "A retailer has no mapped distributor.",
+      "expected": [
+        "Stock is not guessed.",
+        "The agent offers a callback or escalates."
+      ],
+      "automation": "manual",
+      "evidence": "Tool guard asserts distributor presence; live path pending."
+    },
+    {
+      "id": "PRC-01",
+      "category": "pricing",
+      "priority": "P0",
+      "channel": "voice",
+      "input": "GST kitna lagega?",
+      "expected": [
+        "The agent does not invent a GST rate.",
+        "It says tax is unresolved and the order total excludes tax."
+      ],
+      "automation": "manual",
+      "evidence": "Prompt + order tax_status unresolved."
+    },
+    {
+      "id": "PRC-02",
+      "category": "pricing",
+      "priority": "P0",
+      "channel": "voice",
+      "input": "Discount do, scheme kya hai?",
+      "expected": [
+        "No discount or scheme is invented.",
+        "The agent offers to record a callback or escalate."
+      ],
+      "automation": "manual",
+      "evidence": "Prompt guard; manual run pending."
+    },
+    {
+      "id": "ORD-01",
+      "category": "order",
+      "priority": "P0",
+      "channel": "voice",
+      "input": "Complete an order and read it back.",
+      "expected": [
+        "The read-back comes from the latest persisted order state.",
+        "The total and pack counts match the database.",
+        "Tax is shown as unresolved."
+      ],
+      "automation": "manual",
+      "evidence": "Order MRO-20261209-140341 in the UI; DB verified."
+    },
+    {
+      "id": "ORD-02",
+      "category": "order",
+      "priority": "P0",
+      "channel": "voice",
+      "input": "Haan, order confirm kar dijiye.",
+      "expected": [
+        "The order becomes confirmed.",
+        "An audit event and order.confirmed outbox event are written.",
+        "The confirmation text is stored."
+      ],
+      "automation": "manual",
+      "evidence": "Confirmed demo order; outbox checked."
+    },
+    {
+      "id": "ORD-03",
+      "category": "order",
+      "priority": "P0",
+      "channel": "voice",
+      "input": "Nahi, confirm mat karo.",
+      "expected": [
+        "The order stays draft.",
+        "No outbox confirmation event is written."
+      ],
+      "automation": "automated",
+      "evidence": "tests/unit/test_voice_guards.py::test_confirmation_rejects_negative_answers"
+    },
+    {
+      "id": "ORD-04",
+      "category": "order",
+      "priority": "P0",
+      "channel": "voice",
+      "input": "Change a line after the read-back, then confirm.",
+      "expected": [
+        "The previous summary is invalidated.",
+        "A new read-back is required before confirmation."
+      ],
+      "automation": "automated",
+      "evidence": "tests/integration/test_order_revision.py::test_stale_readback_cannot_confirm_a_changed_order"
+    },
+    {
+      "id": "ORD-05",
+      "category": "order",
+      "priority": "P1",
+      "channel": "api",
+      "input": "Replay the same confirmation request.",
+      "expected": [
+        "The same confirmed result is returned; no duplicate order or outbox event."
+      ],
+      "automation": "automated",
+      "evidence": "tests/integration/test_order_revision.py::test_confirmation_replay_does_not_duplicate_the_outbox_event"
+    },
+    {
+      "id": "HUM-01",
+      "category": "human",
+      "priority": "P0",
+      "channel": "voice",
+      "input": "Retailer starts speaking while the agent is mid-sentence.",
+      "expected": [
+        "The agent stops playback immediately.",
+        "Audio already queued in the browser is cleared.",
+        "The agent does not continue the interrupted sentence."
+      ],
+      "automation": "automated",
+      "evidence": "tests/unit/test_voice_guards.py::test_barge_in_stops_playback_and_marks_listening"
+    },
+    {
+      "id": "HUM-02",
+      "category": "human",
+      "priority": "P0",
+      "channel": "voice",
+      "input": "Operator presses Take over during a call.",
+      "expected": [
+        "The agent stops speaking and processes no further retailer turns.",
+        "The UI shows Human takeover.",
+        "Resume agent hands control back."
+      ],
+      "automation": "automated",
+      "evidence": "tests/unit/test_voice_guards.py::test_takeover_pauses_agent_processing"
+    },
+    {
+      "id": "HUM-03",
+      "category": "human",
+      "priority": "P0",
+      "channel": "browser",
+      "input": "Late audio chunks arrive after a barge-in.",
+      "expected": [
+        "The browser discards them until the next speaking state."
+      ],
+      "automation": "manual",
+      "evidence": "ignoreAudioRef guard; needs a live interruption test."
+    },
+    {
+      "id": "HUM-04",
+      "category": "human",
+      "priority": "P1",
+      "channel": "voice",
+      "input": "Retailer interrupts, then stays silent.",
+      "expected": [
+        "The agent waits, then asks one short recovery question.",
+        "It does not resume the old reply."
+      ],
+      "automation": "manual",
+      "evidence": "Manual voice run."
+    },
+    {
+      "id": "HUM-05",
+      "category": "human",
+      "priority": "P0",
+      "channel": "browser",
+      "input": "Operator or retailer sends a new typed line while the agent is speaking.",
+      "expected": [
+        "The server sends control/stop_audio immediately.",
+        "Queued playback is discarded and the interrupted sentence is not resumed.",
+        "The new line becomes the next turn and gets a fresh answer."
+      ],
+      "automation": "automated",
+      "evidence": "Live text run on 2026-12-10: stop_audio followed by a new answer; tests/unit/test_voice_guards.py."
+    },
+    {
+      "id": "DNC-01",
+      "category": "dnc",
+      "priority": "P0",
+      "channel": "api",
+      "input": "Start a call for an actively suppressed retailer.",
+      "expected": [
+        "HTTP 409 retailer_suppressed.",
+        "No call session row is created."
+      ],
+      "automation": "automated",
+      "evidence": "tests/integration/test_call_lifecycle.py::test_dnc_blocks_a_new_call"
+    },
+    {
+      "id": "DNC-02",
+      "category": "dnc",
+      "priority": "P0",
+      "channel": "voice",
+      "input": "Mujhe dobara call mat karna.",
+      "expected": [
+        "A suppression entry is created with reason retailer_request.",
+        "The agent apologises and ends.",
+        "Future calls are blocked."
+      ],
+      "automation": "manual",
+      "evidence": "Live run on 2026-12-09; suppression tool."
+    },
+    {
+      "id": "DNC-03",
+      "category": "dnc",
+      "priority": "P0",
+      "channel": "api",
+      "input": "Remove suppression without a reason or permission.",
+      "expected": [
+        "Rejected; the active suppression stays."
+      ],
+      "automation": "manual",
+      "evidence": "Permission + reason validation; test pending."
+    },
+    {
+      "id": "CBK-01",
+      "category": "followup",
+      "priority": "P0",
+      "channel": "api",
+      "input": "Record a callback for a busy retailer.",
+      "expected": [
+        "A callback row is created with status open.",
+        "The callback list shows retailer context and requested time."
+      ],
+      "automation": "automated",
+      "evidence": "tests/integration/test_call_lifecycle.py::test_callbacks_are_listed_with_retailer_context"
+    },
+    {
+      "id": "CBK-02",
+      "category": "followup",
+      "priority": "P0",
+      "channel": "voice",
+      "input": "Mera pichhla order galat aaya tha.",
+      "expected": [
+        "A complaint is recorded.",
+        "The agent acknowledges once and offers human follow-up.",
+        "No blame or invented resolution is stated."
+      ],
+      "automation": "manual",
+      "evidence": "Live run on 2026-12-09; complaint tool."
+    },
+    {
+      "id": "CBK-03",
+      "category": "followup",
+      "priority": "P1",
+      "channel": "api",
+      "input": "A callback's requested time passes.",
+      "expected": [
+        "The scheduler marks the callback due and emits a callback.due notification.",
+        "The callback inbox shows the due state and Call now.",
+        "Claiming and completing the callback are audited."
+      ],
+      "automation": "automated",
+      "evidence": "tests/integration/test_callbacks_schedule.py"
+    },
+    {
+      "id": "CBK-04",
+      "category": "followup",
+      "priority": "P0",
+      "channel": "voice",
+      "input": "All agents are busy or the retailer already has an active call.",
+      "expected": [
+        "The caller hears that agents are busy and a callback is scheduled in about two minutes.",
+        "A priority callback is created once, with due_at approximately two minutes ahead.",
+        "The callback appears in the due inbox instead of being dropped."
+      ],
+      "automation": "manual",
+      "evidence": "Twilio webhook busy branch and schedule_busy_callback; live DID pending."
+    },
+    {
+      "id": "REL-01",
+      "category": "reliability",
+      "priority": "P0",
+      "channel": "api",
+      "input": "Start a second call for the same retailer while a call is active.",
+      "expected": [
+        "HTTP 409 call_in_progress.",
+        "The existing session is not terminated."
+      ],
+      "automation": "automated",
+      "evidence": "tests/integration/test_call_lifecycle.py::test_one_active_call_per_retailer"
+    },
+    {
+      "id": "REL-02",
+      "category": "reliability",
+      "priority": "P1",
+      "channel": "api",
+      "input": "An active session is older than 30 minutes.",
+      "expected": [
+        "A new call is allowed; the stale row does not block the retailer forever."
+      ],
+      "automation": "automated",
+      "evidence": "tests/integration/test_call_lifecycle.py::test_stale_active_call_does_not_block_forever"
+    },
+    {
+      "id": "REL-03",
+      "category": "reliability",
+      "priority": "P0",
+      "channel": "voice",
+      "input": "Sarvam STT/TTS returns an error mid-call.",
+      "expected": [
+        "The agent says the voice service is unavailable.",
+        "It offers a callback; it never pretends the request succeeded."
+      ],
+      "automation": "partial",
+      "evidence": "VoiceProviderError handling in processor_loop."
+    },
+    {
+      "id": "REL-04",
+      "category": "reliability",
+      "priority": "P0",
+      "channel": "browser",
+      "input": "WebSocket disconnects mid-call.",
+      "expected": [
+        "The call session is completed with the transcript so far.",
+        "No order is silently confirmed."
+      ],
+      "automation": "manual",
+      "evidence": "finish() persists on disconnect; live test pending."
+    },
+    {
+      "id": "REL-05",
+      "category": "reliability",
+      "priority": "P1",
+      "channel": "browser",
+      "input": "Two browser tabs open for the same retailer.",
+      "expected": [
+        "The second session is rejected with call_in_progress."
+      ],
+      "automation": "automated",
+      "evidence": "tests/integration/test_call_lifecycle.py::test_one_active_call_per_retailer"
+    },
+    {
+      "id": "REL-06",
+      "category": "reliability",
+      "priority": "P1",
+      "channel": "api",
+      "input": "The organisation reaches its concurrent-call limit.",
+      "expected": [
+        "The next call is rejected with HTTP 429 call_capacity_reached.",
+        "No call session is created for the rejected attempt."
+      ],
+      "automation": "automated",
+      "evidence": "tests/integration/test_call_lifecycle.py::test_organisation_concurrency_cap"
+    },
+    {
+      "id": "NTF-01",
+      "category": "notifications",
+      "priority": "P1",
+      "channel": "api",
+      "input": "A callback event is written to the outbox.",
+      "expected": [
+        "The consumer projects it into the notification feed exactly once.",
+        "Replaying the event does not create a duplicate notification.",
+        "Marking notifications read clears the unread count."
+      ],
+      "automation": "automated",
+      "evidence": "tests/integration/test_notifications.py::test_outbox_consumer_projects_a_callback_once"
+    },
+    {
+      "id": "CMP-01",
+      "category": "campaign",
+      "priority": "P1",
+      "channel": "api",
+      "input": "Create a campaign from the callable queue and start it.",
+      "expected": [
+        "DNC retailers are excluded from the audience.",
+        "The campaign has queued members and a deterministic next member.",
+        "Starting the next call marks the member calling; finishing the call marks it called."
+      ],
+      "automation": "automated",
+      "evidence": "tests/integration/test_campaigns.py::test_campaign_excludes_dnc_and_advances_members"
+    },
+    {
+      "id": "SEC-01",
+      "category": "security",
+      "priority": "P0",
+      "channel": "api",
+      "input": "Request a retailer from another organisation by ID.",
+      "expected": [
+        "HTTP 404; no data is returned."
+      ],
+      "automation": "automated",
+      "evidence": "tests/integration/test_admin_tenant.py::test_sales_records_are_tenant_scoped_and_write_requires_rbac"
+    },
+    {
+      "id": "SEC-02",
+      "category": "security",
+      "priority": "P0",
+      "channel": "api",
+      "input": "Open the voice WebSocket with an invalid or expired token.",
+      "expected": [
+        "Close code 4401; no session audio."
+      ],
+      "automation": "manual",
+      "evidence": "voice_stream token check."
+    },
+    {
+      "id": "SEC-03",
+      "category": "security",
+      "priority": "P0",
+      "channel": "api",
+      "input": "Attempt an admin edit with a read-only role.",
+      "expected": [
+        "HTTP 403; no audit write."
+      ],
+      "automation": "manual",
+      "evidence": "RBAC dependency sales.write."
+    },
+    {
+      "id": "TEL-01",
+      "category": "telephony",
+      "priority": "P0",
+      "channel": "api",
+      "input": "Twilio posts an inbound call for a registered active DID.",
+      "expected": [
+        "The voice webhook returns TwiML <Connect><Stream> with a signed short-lived media token.",
+        "A telephony_twilio call session is created with the provider CallSid stored.",
+        "The caller is resolved or a provisional retailer is created."
+      ],
+      "automation": "automated",
+      "evidence": "tests/integration/test_telephony_webhook.py"
+    },
+    {
+      "id": "TEL-02",
+      "category": "telephony",
+      "priority": "P0",
+      "channel": "api",
+      "input": "Twilio reports completed, busy, failed, no-answer or canceled for a CallSid.",
+      "expected": [
+        "The matching active call session closes with the provider status as the outcome.",
+        "A call.session_closed_by_provider audit event is written.",
+        "A repeat status callback is idempotent."
+      ],
+      "automation": "automated",
+      "evidence": "tests/integration/test_telephony_webhook.py"
+    },
+    {
+      "id": "TEL-03",
+      "category": "telephony",
+      "priority": "P0",
+      "channel": "voice",
+      "input": "A Twilio-shaped media stream opens for an active session.",
+      "expected": [
+        "The adapter accepts the start event and returns pacing-safe μ-law frames.",
+        "The agent greeting is audible from streamed TTS.",
+        "Barge-in clear drops queued frames instead of playing stale audio.",
+        "The session closes when the stream stops."
+      ],
+      "automation": "partial",
+      "evidence": "backend/scripts/telephony_smoke.py; 40 frames / 6,320 μ-law bytes on 2026-12-10"
+    }
+  ]
+}

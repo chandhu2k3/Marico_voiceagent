@@ -1,0 +1,247 @@
+from __future__ import annotations
+
+import asyncio
+import time
+from typing import Any
+from uuid import uuid4
+
+from app.modules.voice.agent import (
+    detect_language_name,
+    detect_language_request,
+    looks_like_confirmation,
+    looks_like_order_intent,
+    order_hints,
+    split_for_speech,
+    system_prompt,
+)
+from app.modules.voice.runner import VoiceSessionRunner, resolve_language_choice
+from app.modules.voice.tools import TurnContext, _execute
+
+
+class FakeWebSocket:
+    def __init__(self) -> None:
+        self.sent: list[dict[str, Any]] = []
+
+    async def send_json(self, payload: dict[str, Any]) -> None:
+        self.sent.append(payload)
+
+
+def _runner(ws: FakeWebSocket) -> VoiceSessionRunner:
+    return VoiceSessionRunner(
+        websocket=ws,  # type: ignore[arg-type]
+        client=None,  # type: ignore[arg-type]
+        session_factory=None,  # type: ignore[arg-type]
+        organization_id=uuid4(),
+        retailer_id=uuid4(),
+        call_session_id=uuid4(),
+        user_id=uuid4(),
+        retailer={
+            "name": "Modern Kirana Store",
+            "code": "R002",
+            "city": "Lucknow",
+            "state": "Uttar Pradesh",
+            "language_code": "hi-IN",
+        },
+        greeting="नमस्ते",
+    )
+
+
+def test_box_without_packs_is_not_an_order_intent() -> None:
+    assert looks_like_order_intent("10 box bhej do") is False
+    assert looks_like_order_intent("10 carton bhej do") is False
+    assert looks_like_order_intent("10 pack bhej do") is True
+    assert looks_like_order_intent("Parachute 500 ml ke 12 pack chahiye") is True
+
+
+def test_order_hints_prefer_explicit_pack_count_and_pack_size() -> None:
+    hints = order_hints("Parachute Coconut Oil 500 ml ke 12 pack bhej do")
+    assert hints["pack_size"].lower() == "500 ml"
+    assert hints["quantity_packs"] == 12
+
+
+def test_first_speech_chunk_is_short_and_rejoins() -> None:
+    text = "Parachute Coconut Oil 500 ml ke 12 packs order mein daal diye hain."
+    chunks = split_for_speech(text, first_chars=30)
+    assert chunks
+    assert len(chunks[0]) <= 30
+    assert " ".join(chunks) == text
+
+
+def test_language_request_switches_to_a_supported_voice_language() -> None:
+    assert detect_language_name("Can you speak in Telugu please?") == "te-IN"
+    assert detect_language_name("Hindi mein bolo") == "hi-IN"
+    assert detect_language_name("I need 10 packs") is None
+    assert detect_language_request("దయచేసి తెలుగులో మాట్లాడండి") == "te-IN"
+    assert detect_language_request("தமிழில் பேசுங்கள்") == "ta-IN"
+
+
+def test_language_choice_is_stable_after_confirmation() -> None:
+    assert resolve_language_choice("Haan, Hindi", "hi-IN", confirmed=False) == "hi-IN"
+    assert resolve_language_choice("Telugu please", "hi-IN", confirmed=False) == "te-IN"
+    # A code-switching turn must not silently flip the TTS voice after confirmation.
+    assert resolve_language_choice("Haan bolo", "te-IN", confirmed=True) is None
+    # An explicit request still switches.
+    assert resolve_language_choice("English mein bolo", "hi-IN", confirmed=True) == "en-IN"
+
+
+def test_first_affirmative_does_not_verify_identity_before_the_question() -> None:
+    ws = FakeWebSocket()
+    runner = _runner(ws)
+    runner.history = [
+        {
+            "role": "assistant",
+            "content": "Namaste. Aap kis bhasha mein baat karna chahenge?",
+        }
+    ]
+    assert runner._looks_like_identity_confirmation("Haan, Hindi") is False
+    runner.history = [
+        {
+            "role": "assistant",
+            "content": "Kya main Modern Kirana Store se baat kar rahi hoon?",
+        }
+    ]
+    assert runner._looks_like_identity_confirmation("Haan, Modern Kirana Store") is True
+    assert runner._looks_like_identity_confirmation("Haan, Patel Provisions") is False
+
+
+def test_system_prompt_puts_language_and_identity_before_products() -> None:
+    ctx = TurnContext(
+        organization_id=uuid4(),
+        retailer_id=uuid4(),
+        call_session_id=uuid4(),
+        user_id=uuid4(),
+        retailer_name="Modern Kirana Store",
+        language_code="hi-IN",
+    )
+    prompt = system_prompt(ctx, {"retailer_name": "Modern Kirana Store"})
+    assert "Language confirmed: False" in prompt
+    assert "which language" in prompt
+    assert "First ask one open discovery question" in prompt
+
+
+async def test_verify_identity_cannot_be_undone_by_a_later_tool_call(monkeypatch) -> None:
+    class Retailer:
+        name = "Modern Kirana Store"
+
+    async def fake_retailer(*_args: object, **_kwargs: object) -> Retailer:
+        return Retailer()
+
+    monkeypatch.setattr("app.modules.voice.tools._retailer", fake_retailer)
+    ctx = TurnContext(
+        organization_id=uuid4(),
+        retailer_id=uuid4(),
+        call_session_id=uuid4(),
+        user_id=uuid4(),
+        retailer_name="Modern Kirana Store",
+        language_code="hi-IN",
+        identity_verified=True,
+    )
+    result = await _execute(
+        "verify_identity",
+        {"spoken_name": "wrong name", "confirmed": False},
+        ctx,
+        None,  # type: ignore[arg-type]
+    )
+    assert result["verified"] is True
+    assert ctx.identity_verified is True
+
+
+async def test_verify_identity_rejects_a_different_store_name(monkeypatch) -> None:
+    class Retailer:
+        name = "Modern Kirana Store"
+
+    async def fake_retailer(*_args: object, **_kwargs: object) -> Retailer:
+        return Retailer()
+
+    monkeypatch.setattr("app.modules.voice.tools._retailer", fake_retailer)
+    ctx = TurnContext(
+        organization_id=uuid4(),
+        retailer_id=uuid4(),
+        call_session_id=uuid4(),
+        user_id=uuid4(),
+        retailer_name="Modern Kirana Store",
+        language_code="hi-IN",
+    )
+    result = await _execute(
+        "verify_identity",
+        {"spoken_name": "Patel Provisions", "confirmed": True},
+        ctx,
+        None,  # type: ignore[arg-type]
+    )
+    assert result["verified"] is False
+    assert ctx.identity_verified is False
+
+
+async def test_order_cannot_be_changed_before_identity() -> None:
+    ctx = TurnContext(
+        organization_id=uuid4(),
+        retailer_id=uuid4(),
+        call_session_id=uuid4(),
+        user_id=uuid4(),
+        retailer_name="Modern Kirana Store",
+        language_code="hi-IN",
+    )
+    result = await _execute(
+        "set_order_item",
+        {"product_query": "Parachute Coconut Oil", "quantity_packs": 12},
+        ctx,
+        None,  # type: ignore[arg-type]
+    )
+    assert result["ok"] is False
+    assert result["error"] == "identity_not_verified"
+
+
+def test_confirmation_rejects_negative_answers() -> None:
+    assert looks_like_confirmation("haan theek hai, confirm kar do") is True
+    assert looks_like_confirmation("nahi, confirm mat karo") is False
+
+
+async def test_barge_in_stops_playback_and_marks_listening() -> None:
+    ws = FakeWebSocket()
+    runner = _runner(ws)
+    runner.speaking = True
+
+    runner.begin_barge_in()
+    await asyncio.sleep(0)
+
+    assert runner.cancel_speaking is True
+    assert {"type": "control", "action": "stop_audio"} in ws.sent
+    assert {"type": "state", "value": "listening"} in ws.sent
+
+
+async def test_takeover_pauses_agent_processing() -> None:
+    ws = FakeWebSocket()
+    runner = _runner(ws)
+    runner.human_takeover = True
+
+    await runner.process_user_text("Do pack bhej do", time.perf_counter(), stt_ms=0)
+
+    assert ws.sent == []
+    assert runner.user_turns == 0
+
+
+async def test_typed_message_while_speaking_stops_playback() -> None:
+    class TextSocket(FakeWebSocket):
+        def __init__(self) -> None:
+            super().__init__()
+            self.messages: list[dict[str, Any]] = [
+                {
+                    "type": "websocket.receive",
+                    "text": '{"type":"text","text":"Ruko, Saffola Gold ka price batao."}',
+                },
+                {"type": "websocket.disconnect"},
+            ]
+
+        async def receive(self) -> dict[str, Any]:
+            return self.messages.pop(0)
+
+    ws = TextSocket()
+    runner = _runner(ws)
+    runner.speaking = True
+
+    await runner.reader_loop()
+    await asyncio.sleep(0)
+
+    assert runner.cancel_speaking is True
+    assert {"type": "control", "action": "stop_audio"} in ws.sent
+    assert runner.queue.qsize() == 1

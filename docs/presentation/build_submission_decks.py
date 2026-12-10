@@ -333,7 +333,7 @@ def make_solution_deck() -> Path:
     )
     text(slide, 7.98, 4.28, 4.35, 0.2, "NOT CLAIMED", size=7.5, bold=True, color=AMBER)
     text(slide, 7.98, 4.52, 4.35, 0.4, "PSTN call · live inventory · GST · live OMS · production availability", size=8.3, color=RGBColor(0xF0, 0xB4, 0x7A), spacing=1.05)
-    text(slide, 7.98, 5.0, 4.35, 0.45, "No business uplift is claimed. The pilot design and unit-economics model are on slide 5.", size=7.4, color=DIM, spacing=1.1)
+    text(slide, 7.98, 5.0, 4.35, 0.45, "No business uplift is claimed. The pilot design and measurement gates are on slide 5.", size=7.4, color=DIM, spacing=1.1)
 
     stats = [
         ("94", "backend tests pass"),
@@ -619,9 +619,9 @@ def make_solution_deck() -> Path:
         "Security evidence: Argon2id, JWT with short access tokens, RBAC permission codes, server-derived tenant scope, short-lived realtime ticket, server-side secrets, audit, synthetic-data lock, calling disabled by default, recording disabled, DNC suppression. Production direction: SSO, KMS, encryption, mandatory webhook signatures, PII retention/deletion, consent evidence, security testing.",
     )
 
-    # 5 — business impact ----------------------------------------------------
+    # 5 — benefits, pilot and roadmap ---------------------------------------
     slide = slide_base(prs)
-    header(slide, "Business impact, pilot and production roadmap", "Measure the funnel; scale only when the gates are met")
+    header(slide, "Why this is better, pilot and production roadmap", "Many calls at once — and it stops the moment the retailer speaks")
 
     funnel = ["Eligible", "Attempted", "Connected", "Engaged", "Draft", "Confirmed", "Repeat"]
     x = 0.62
@@ -634,45 +634,34 @@ def make_solution_deck() -> Path:
         x += 1.72
 
     card(slide, 0.62, 2.04, 5.95, 2.3)
-    text(slide, 0.8, 2.13, 5.5, 0.2, "WHAT THE PILOT MEASURES", size=7, bold=True, color=AMBER)
-    text(
-        slide,
-        0.8,
-        2.42,
-        2.55,
-        1.6,
-        "contact / connect rate\nsuccessful conversation rate\norder conversion\naverage order value\nassortment penetration\ncross-sell acceptance",
-        size=8.8,
-        color=INK,
-        spacing=1.6,
-    )
-    text(
-        slide,
-        3.45,
-        2.42,
-        2.85,
-        1.6,
-        "replenishment frequency\ncost per confirmed order\nhuman escalation rate\ncomplaint rate\nfailed order rate\nrepeat rate",
-        size=8.8,
-        color=INK,
-        spacing=1.6,
-    )
+    text(slide, 0.8, 2.13, 5.5, 0.2, "WHY THIS IS BETTER", size=7, bold=True, color=AMBER)
+    benefits = [
+        ("Concurrency", "Calls run in parallel; one active call per retailer, different retailers independent."),
+        ("Load balancing", "Least-loaded active agent, per-agent ceiling; a full pool returns busy, not a silent drop."),
+        ("Interruption", "Speech stops audio immediately, flushes the queue, then answers only the new turn."),
+        ("Order truth", "Price, pack, stock, totals, confirmation and DNC are backend decisions."),
+        ("Language + evidence", "Asks language first and switches; summary hash, audit and outbox on every order."),
+    ]
+    y = 2.42
+    for label, body in benefits:
+        text(slide, 0.8, y, 1.45, 0.2, label, size=7.6, bold=True, color=INK)
+        text(slide, 2.28, y, 4.15, 0.3, body, size=7.7, color=MUTED, spacing=1.02)
+        y += 0.36
 
     card(slide, 6.75, 2.04, 5.96, 2.3, fill=INK, border=INK)
-    text(slide, 6.95, 2.13, 5.4, 0.2, "UNIT ECONOMICS — A MODEL, NOT A CLAIM", size=7, bold=True, color=DIM)
-    text(
-        slide,
-        6.95,
-        2.42,
-        5.5,
-        1.15,
-        "Cost per confirmed order =\n(telephony min × rate) + (STT min × rate) + LLM tokens\n+ TTS characters + infrastructure + human exception\n÷ confirmed orders",
-        size=8.8,
-        color=WHITE,
-        spacing=1.3,
-    )
-    text(slide, 6.95, 3.6, 5.4, 0.4, "Measure per confirmed order, not per call.", size=8.2, color=WHITE)
-    text(slide, 6.95, 3.92, 5.4, 0.34, "Uplift is a hypothesis until the pilot measures it. No percentage is asserted.", size=8, color=RGBColor(0xF0, 0xB4, 0x7A))
+    text(slide, 6.95, 2.13, 5.4, 0.2, "WHAT IS PROVEN TODAY", size=7, bold=True, color=DIM)
+    stats = [
+        ("94", "backend tests pass", 6.95, 2.42),
+        ("6/6", "live LLM behaviour evals", 9.55, 2.42),
+        ("54", "golden cases", 6.95, 2.98),
+        ("11", "voices; 4 live-exercised", 9.55, 2.98),
+    ]
+    for value, label, sx, sy in stats:
+        text(slide, sx, sy, 2.2, 0.3, value, size=15, bold=True, color=WHITE)
+        text(slide, sx, sy + 0.3, 2.2, 0.2, label, size=6.8, color=DIM)
+    rule(slide, 6.95, 3.52, 5.4, color=DARK_LINE)
+    text(slide, 6.95, 3.62, 5.45, 0.2, "25 focused tests cover barge-in, agent routing, admission and telephony.", size=7.3, color=BODY_DARK)
+    text(slide, 6.95, 3.9, 5.45, 0.2, "No invented price, stock, GST or business uplift.", size=7.6, color=RGBColor(0xF0, 0xB4, 0x7A))
 
     card(slide, 0.62, 4.46, 5.95, 1.1)
     text(slide, 0.8, 4.54, 5.5, 0.2, "4-WEEK PILOT · THEN A GATE", size=7, bold=True, color=AMBER)
@@ -700,12 +689,12 @@ def make_solution_deck() -> Path:
     footer(slide, 5)
     notes(
         slide,
-        "Do not quote a conversion lift, cost saving or AOV increase. Nothing has been measured against a human baseline yet. The prototype already emits the events needed to measure the funnel: call sessions, connect outcomes, drafts, confirmations, stock-outs, escalations, callbacks and complaints.\n\n"
-        "Walk the funnel left to right. Eligible is DNC/consent/quiet-hours cleared; attempted is a dial attempt; connected is answered; engaged is a real two-way conversation; draft is at least one validated line; confirmed is an explicit confirmation bound to the latest summary hash; repeat is a later order from the same retailer.\n\n"
-        "Unit economics is a formula with vendor and human inputs. Telephony minutes, STT minutes, LLM tokens, TTS characters, infrastructure and human exception cost, divided by confirmed orders — not per call. Short turns, streaming, caching, model routing, provider mix and exception design are the levers.\n\n"
-        "Pilot: one distributor, two languages, 5,000 retailers, four weeks, A/B against the existing human calling baseline in the same window. Pre-register the gates: connect, confirmation, AOV, assortment, cost per confirmed order, complaints, DNC compliance. Scale only when the gate is met.\n\n"
-        "Roadmap now: browser voice, order loop, operations shell, 94 passing tests, 6/6 evals. Next 90 days: a live DID with consent and quiet hours, streaming STT, an OMS contract, and business decisions on GST and inventory freshness. Before production: multi-AZ, provider failover, a real load test, SSO/KMS, recording and retention policy.\n\n"
-        "Ask: a telephony sandbox and named owners for distributor data, GST and live inventory. Not a national commitment.",
+        "Lead with the benefits, not a cost model. Four things make this different from a scripted dialer or an IVR.\n\n"
+        "Concurrency: calls are independent sessions, not a single demo line. One retailer can have only one active call, but different retailers run in parallel. Admission is atomic per organisation (100-call default) and rejects with 429 rather than silently overloading.\n\n"
+        "Load balancing: an inbound DID routes to the least-loaded active agent, with a per-agent concurrency ceiling (default 10). When the pool is full, the caller gets a busy message and a priority callback instead of a dropped call. This is database-backed application-level routing, not an external L7 balancer — say that distinction if asked. Provider concurrency is still the binding constraint at scale.\n\n"
+        "Interruption: when retailer speech is detected while the agent is speaking, the runner cancels TTS, sends stop_audio, closes the TTS stream, flushes browser playback and discards late audio. The new utterance is then handled as the next turn. Typed input during playback does the same. Evidence: `test_barge_in_stops_playback_and_marks_listening`, `test_typed_message_while_speaking_stops_playback`, and 25 focused routing/admission/telephony tests pass.\n\n"
+        "Order truth and evidence: price, pack, stock, totals, confirmation and DNC are backend decisions; a confirmed order carries a summary hash, audit event and outbox event.\n\n"
+        "Then the funnel and pilot: we still measure eligible → attempted → connected → engaged → draft → confirmed → repeat, and pre-register connect, confirmation, AOV, assortment, cost per confirmed order, complaints and DNC as gates. We do not put a cost formula on the slide and we do not claim an uplift before the pilot.",
     )
 
     path = OUT / "MARICO_Solution_Presentation.pptx"
@@ -894,7 +883,7 @@ def make_scalability_deck() -> Path:
 
     # 3 — rollout, gates, economics, risks ----------------------------------
     slide = slide_base(prs)
-    header(slide, "Scalability approach · 3 of 3", "Prove the loop, prove the economics, then add capacity")
+    header(slide, "Scalability approach · 3 of 3", "Prove the loop, prove the operations, then add capacity")
 
     phases = [
         ("PILOT", "5,000 retailers · 1 distributor\n2 languages · 4 weeks\nhuman A/B baseline"),
@@ -928,17 +917,23 @@ def make_scalability_deck() -> Path:
     )
 
     card(slide, 6.75, 2.5, 5.96, 1.6, fill=INK, border=INK)
-    text(slide, 6.95, 2.58, 5.5, 0.2, "UNIT ECONOMICS AND LEVERS", size=7, bold=True, color=DIM)
-    text(
+    text(slide, 6.95, 2.58, 5.5, 0.2, "CONCURRENCY AND LOAD BALANCING", size=7, bold=True, color=DIM)
+    bullets(
         slide,
         6.95,
         2.83,
         5.45,
         1.2,
-        "Telephony minutes + STT minutes + LLM tokens + TTS characters\n+ infrastructure + human exception, divided by confirmed orders.\n\nTrack per tenant, language and provider.\nLevers: short turns · streaming · caching · model routing · provider mix · human-exception design.",
-        size=8.2,
+        [
+            "One DID carries many legs; each call gets its own runner and order context.",
+            "Least-loaded active agent + per-agent ceiling (default 10).",
+            "Atomic org admission cap (100 today); 429 before overload.",
+            "Target: provider-aware pools and queue; external L7 only when justified.",
+        ],
+        size=7.8,
         color=WHITE,
-        spacing=1.16,
+        space=3,
+        leading=1.05,
     )
 
     risk_rows = [
@@ -966,8 +961,8 @@ def make_scalability_deck() -> Path:
     notes(
         slide,
         "Close with sequencing, not ambition. Phase 1 is a four-week pilot with one distributor, two languages and 5,000 retailers, A/B against the existing human calling baseline. Phase 2 is a cluster: 50,000 retailers, ten distributors, four languages, regional queues and a provider mix. Phase 3 is national: 500,000 calls a day, multi-region, eleven languages, carrier and OMS contracts.\n\n"
-        "Gates are pre-registered: connect, confirmation and AOV versus the human baseline; cost per confirmed order, escalation and complaint rate; p95 latency, tool success, queue wait and DNC compliance. If a gate fails, fix the loop instead of adding capacity.\n\n"
-        "Unit economics: telephony minutes + STT minutes + LLM tokens + TTS characters + infrastructure + human exception, divided by confirmed orders. Measure cost per confirmed order, not cost per call. Levers are short turns, streaming, caching, model routing, provider mix and deliberate human-exception design.\n\n"
+        "Gates are pre-registered: connect, confirmation and AOV versus the human baseline; escalation and complaint rate; p95 latency, tool success, queue wait and DNC compliance. Cost per confirmed order is one gate metric, not the pitch. If a gate fails, fix the loop instead of adding capacity.\n\n"
+        "Concurrency and load balancing: one DID is not one call. Each leg gets its own runner, transcript and order context. The agent pool routes to the least-loaded active agent with a per-agent ceiling (default 10); organisation admission is atomic with a 429 when full. Today this is database-backed routing, not an external L7 balancer. At national scale it becomes provider-aware pools plus a durable queue; add an L7 only when evidence demands it.\n\n"
         "Risks: carrier quality and caller ID; ASR accuracy across accents; hallucination; inventory freshness; consent/TRAI compliance; and the missing OMS contract. Each has an owner and a mitigation, and none is presented as solved.\n\n"
         "The ask is concrete: a telephony sandbox, distributor data contracts, and business decisions on GST, live inventory and distributor identity. Not a national rollout commitment.",
     )

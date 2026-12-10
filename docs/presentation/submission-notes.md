@@ -58,9 +58,10 @@ End on the “not invented” strip: GST, live stock, distributor names, dialabl
 Use the NFR table for evidence discipline: latency is 0.56–0.97 s on simple turns and 1.7–3.0 s on order/confirmation, locally measured; consistency is strong for orders; failures are explicit; security is tenant-scoped and audited; scale is guarded but not load-tested.
 Read two trade-offs aloud: correctness over fluency; explicit failure over fake success.
 
-**4:10 — Slide 5: impact and roadmap.**
-“We do not claim uplift. We built the measurement system.” Walk the funnel, the unit-economics formula, the four-week pilot and the pre-registered gates. Then the roadmap: live DID + streaming STT + OMS contract next; multi-AZ, failover, load test and SSO before production.
-Close on the ask: “A telephony sandbox and the data contracts — not a national rollout on day one.”
+**4:10 — Slide 5: benefits, pilot and roadmap.**
+“Four things make this different from a scripted dialer.” Concurrency: calls run in parallel, one active call per retailer, different retailers independent. Load balancing: least-loaded active agent, per-agent ceiling, a full pool returns busy plus callback. Interruption: speech stops audio, flushes the queue, and the agent answers only the new turn. Order truth: price, pack, stock, confirmation and DNC are backend decisions.
+Then the proof strip and the pilot: we still measure the funnel and pre-register gates, but we do not put a cost formula on the slide and we do not claim uplift.
+Close on the roadmap and the ask: “A telephony sandbox and the data contracts — not a national rollout on day one.”
 
 ## 4. Three-minute scalability narrative
 
@@ -73,9 +74,9 @@ Then the flow: scheduler → sharded queue → stateless runners → provider po
 “One conversation core, many local adapters.” Regions and data residency; language packs and per-accent ASR measurement; distributor adapters with snapshot freshness and idempotent order IDs; provider failure with circuit breakers, alternate providers, DLQ and callback recovery.
 Say clearly: “Today is one region, one database, one provider path, no load test. Everything on the target side is proposed.”
 
-**Slide 3 — rollout and economics.**
+**Slide 3 — rollout and operations.**
 Pilot 5,000 / cluster 50,000 / national 500,000, with gates between phases: connect, confirmation, AOV, assortment, cost per confirmed order, complaints, DNC, p95.
-Unit economics: telephony + STT + LLM + TTS + infrastructure + human exception, divided by confirmed orders. Levers: short turns, streaming, caching, model routing, provider mix, human-exception design.
+Concurrency and load balancing: one DID carries many legs; each call gets its own runner and order context. The agent pool routes to the least-loaded active agent with a per-agent ceiling; organisation admission is atomic and returns 429 before overload. Today this is database-backed routing, not an external L7; at national scale it becomes provider-aware pools plus a queue.
 Risks and mitigations, then the ask.
 
 ## 5. Live demo, if asked
@@ -85,14 +86,15 @@ Risks and mitigations, then the ask.
 3. Answer the language question; confirm the store identity.
 4. Ask for Parachute 500 ml × 12 packs. Show stock, draft line and the snapshot warning.
 5. Ask for Saffola Gold 5 L × 2. Show the second line and the authoritative read-back.
-6. Confirm explicitly. Show the confirmed order, audit event and notification.
-7. Optional surprise paths:
+6. While the read-back is playing, interrupt: “Ruko — sirf 6 pack karo.” Audio stops immediately, the playback queue clears, and the agent responds only to the change; the read-back updates.
+7. Confirm explicitly. Show the confirmed order, audit event and notification.
+8. Optional surprise paths:
    - “10 box bhej do” → agent asks for sellable packs; no line created.
    - “Mera pichhla order galat aaya tha” → complaint recorded, escalation.
    - “Mujhe dobara call mat karna” → DNC suppression and call end.
-8. Show the DNC retailer R001 blocked at session start.
-9. If the microphone fails, use typed input — same pipeline, same tools, same evidence.
-10. Optional: run `telephony_smoke.py` for the inbound media bridge, and `inbound_concurrency.py --calls 5 --cleanup` for admission.
+9. Show the DNC retailer R001 blocked at session start.
+10. If the microphone fails, use typed input — same pipeline, same tools, same evidence.
+11. Optional: run `telephony_smoke.py` for the inbound media bridge, and `inbound_concurrency.py --calls 5 --cleanup` for admission.
 
 ## 6. Numbers you may use
 
@@ -110,8 +112,10 @@ Risks and mitigations, then the ask.
 | Snapshot date | 2026-11-20 | Not live stock |
 | Capacity maths | 2,500 avg / 5,000 peak / 13.9 per second | Planning assumptions |
 | Org admission cap | 100 | Guard, not a load-tested guarantee |
+| Per-agent ceiling | 10 | Default; database-counted |
+| Agent routing | least-loaded active | Application-level, not an external L7 |
 
-**Never say:** “all 54 golden cases are live LLM evals”; “streaming STT is implemented”; “orders have immutable revisions”; “live OMS”; “live inventory”; “production-ready”; any percentage uplift or cost saving.
+**Never say:** “all 54 golden cases are live LLM evals”; “streaming STT is implemented”; “orders have immutable revisions”; “live OMS”; “live inventory”; “production-ready”; “external L7 load balancer”; “load-tested concurrency”; any percentage uplift or cost saving.
 
 ## 7. Q&A
 
@@ -124,6 +128,12 @@ Transactional order truth and delivery speed. The voice runner and worker are se
 **How do you prevent hallucination?**
 The LLM cannot set price, pack identity, stock, totals, confirmation or DNC. It requests typed tools; the backend validates. Confirmation binds to a canonical summary hash, a stale read-back is rejected, and critical actions are audited.
 
+**How does load balancing work?**
+A DID is a route, not a session. Each call gets its own runner, transcript and order context. A number maps to an agent or the least-loaded active agent in the pool, with a per-agent ceiling (default 10). When the pool is full, the caller gets a busy message and a priority callback. Organisation admission is atomic, so two workers cannot both take the last slot. This is database-backed application-level routing, not an external L7 balancer, and it is not load-tested at carrier level.
+
+**What happens when the retailer interrupts?**
+Speech during playback cancels the TTS stream, sends `stop_audio`, flushes the browser queue and discards late audio. The new utterance becomes the next turn, so the agent answers the interruption rather than finishing the old sentence. Typed input during playback does the same. Covered by dedicated tests. The remaining limit is microphone echo tuning and the fact that takeover is not a SIP transfer.
+
 **Is the order revisioned?**
 Hash-bound confirmation is implemented. The immutable revision ledger and transcript-turn binding are accepted design (ADR 0003), not current schema. I will not overclaim them. Today's guarantee: confirmation must match the latest summary hash; replay returns the same confirmed order without a duplicate event.
 
@@ -131,7 +141,7 @@ Hash-bound confirmation is implemented. The immutable revision ledger and transc
 2,500 concurrent average, 5,000 peak, 13.9 starts per second. A campaign scheduler, sharded durable queue, stateless runners with session ownership, provider pools, backpressure, DLQ, partitions and per-tenant quotas. The binding constraint is provider concurrency and cost per minute.
 
 **What does it cost?**
-We model cost per confirmed order: telephony + STT + LLM + TTS + infrastructure + human exception, divided by confirmed orders. No saving is quoted before the pilot, because vendor rates and the human baseline are not contracted yet.
+Cost per confirmed order is one gate metric, not the pitch. It is telephony + STT + LLM + TTS + infrastructure + human exception, divided by confirmed orders. No saving is quoted before the pilot, because vendor rates and the human baseline are not contracted yet.
 
 **What about languages?**
 Eleven voices configured; four live-exercised. The agent asks language first, switches explicitly, and stays stable after confirmation. Seven voices still need microphone verification; we do not promise them.

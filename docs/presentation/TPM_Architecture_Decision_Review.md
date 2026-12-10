@@ -75,6 +75,7 @@ What is not proven, and is labelled as such:
 | Callbacks and complaints | Implemented and tested | Due-time parsing, claims, attempts, reschedule | External paging not implemented |
 | Campaign queue | Implemented (browser) | Audience excludes DNC; start/pause/next; auto-advance | No scheduling, assignment or unattended dial |
 | Agent routing and admission | Implemented (single DB) | Least-loaded pool; per-agent ceiling; atomic org cap 100 | Not load-tested |
+| Barge-in / interruption | Implemented and tested | Speech cancels TTS, flushes playback, handles the new turn | No SIP transfer |
 | Streaming TTS | Implemented and measured | 238–259 ms first chunk; PCM playback; REST fallback | Local measurement, not SLA |
 | Streaming STT | **Not implemented** | STT is REST with auto-detect | Next latency step |
 | Inbound Twilio bridge | Implemented, not live-carrier tested | Webhook → TwiML → media WS → μ-law; local smoke PASS | No DID/tunnel; trial blocks `<Stream>` |
@@ -349,6 +350,43 @@ Multi-AZ managed PostgreSQL; Redis HA where shared state is needed; multiple sta
 
 **None of this is claimed as implemented.**
 
+### 7.4 Concurrency control and agent load balancing
+
+| Layer | Implemented behaviour | Evidence | Limit |
+|---|---|---|---|
+| One call per retailer | A second active call returns `409 call_in_progress`; active rows older than 30 minutes are treated as stale | `test_call_lifecycle.py` | Browser session guard, not a carrier guarantee |
+| Organisation admission | One atomic transaction: stale cleanup, count and insert under a PostgreSQL advisory lock; cap `VOICE_MAX_CONCURRENT_CALLS` (100 default); `429 call_capacity_reached` | Concurrent test: two sessions, limit 1, exactly one succeeds | Database-local; multi-region needs shared admission |
+| Agent routing | Number maps to an agent, or the least-active active agent in the pool is chosen; per-agent ceiling (default 10); full pool returns a busy message and creates a priority callback | `test_agent_capacity_and_least_loaded_routing` | Least-active count in one database; no external L7, weights or fairness |
+| Call isolation | One DID can carry many legs; each leg gets its own runner, transcript, order context and TTS queue | `test_telephony.py`, session model | Provider concurrency still caps real volume |
+| Admission failure UX | Structured 429/409 instead of a silent drop; busy callers get a callback promise | Integration tests | No hold queue or fair scheduling yet |
+
+This is **application-level, database-backed load balancing**. It is accurate to say the system routes to the least-loaded agent and enforces per-agent and organisation ceilings. It is **not** accurate to claim an external L7 balancer, weighted routing or a load-tested 100-call guarantee.
+
+### 7.5 Barge-in and interruption semantics
+
+When the retailer speaks while the agent is speaking:
+
+```text
+speech energy detected (RMS ≥ 0.022) or client barge_in / typed text
+  → cancel_speaking = true
+  → send {"type":"control","action":"stop_audio"}
+  → close the streaming TTS socket
+  → browser flushes queued PCM and discards late chunks
+  → state = listening
+  → the new utterance (with up to 300 ms pre-roll) becomes the next turn
+```
+
+The important property is that the interruption is **not appended to the interrupted answer**. The agent stops, listens, finalises the new utterance after 550 ms of silence, and answers that turn only. Typed input during playback uses the same `begin_barge_in()` path. Operator takeover is separate: it sets `state=human`, ignores retailer turns, and records `transferred` if the call ends.
+
+Evidence:
+
+- `backend/tests/unit/test_voice_guards.py::test_barge_in_stops_playback_and_marks_listening`
+- `backend/tests/unit/test_voice_guards.py::test_typed_message_while_speaking_stops_playback`
+- `backend/tests/unit/test_telephony.py::test_stop_audio_drops_queued_frames_before_clear`
+- 25 focused tests across voice guards, telephony, agent routing and call lifecycle passed on 2026-12-10.
+
+Limits: browser echo can falsely trigger barge-in (higher client threshold plus a manual interrupt button mitigate it); there is no SIP warm transfer; server VAD thresholds are tuned for the demo, not certified across devices.
+
 ---
 
 ## 8. Security and privacy
@@ -470,6 +508,7 @@ The eval runner creates a real browser voice session, sends typed turns over the
 ### 10.4 Other test evidence
 
 - **94 backend tests pass** (re-run 2026-12-10).
+- **25 focused tests** across barge-in, telephony, agent routing and call lifecycle pass (re-run 2026-12-10).
 - **54 golden cases**: 24 automated, 4 partial, 26 manual live-voice. Do not describe all 54 as live LLM evals.
 - **59% statement coverage** reported; not re-measured here.
 - Frontend lint/typecheck/build reported clean; no frontend unit/E2E suite.
@@ -478,9 +517,20 @@ The eval runner creates a real browser voice session, sends typed turns over the
 
 ---
 
-## 11. Business impact measurement plan
+## 11. Business impact and why this is better
 
-### 11.1 Funnel
+### 11.1 Why this is better
+
+| Benefit | Mechanism | Evidence | Limit |
+|---|---|---|---|
+| **Concurrency** | Independent call sessions; one active call per retailer; different retailers run in parallel; atomic organisation admission | `test_call_lifecycle.py`; concurrent admission test | Not load-tested at carrier level |
+| **Agent load balancing** | Least-loaded active agent in the pool; per-agent ceiling (default 10); full pool returns busy plus priority callback | `test_agent_capacity_and_least_loaded_routing` | Database-local routing; no external L7 or weights |
+| **Interruption handling** | Speech cancels TTS, sends `stop_audio`, closes the TTS socket, flushes playback, then answers only the new turn | `test_barge_in_stops_playback_and_marks_listening`; typed-interrupt test | Echo can false-trigger; no SIP transfer |
+| **Order truth** | LLM selects tools; backend owns price, pack, stock, totals, confirmation and DNC | 94 tests; 6/6 evals; hash rejection test | No immutable revision ledger |
+| **Language reach** | 11 voices configured; language asked first; explicit switch; stable after confirmation | Live Hindi, English mixed, Telugu switch, Gujarati identity | 7 voices not microphone-verified |
+| **Evidence and consent** | Summary hash, audit, outbox; DNC gate; consent-gated outbound | Integration tests; local telephony smoke | In-app notifications only; no live carrier |
+
+### 11.2 Funnel
 
 ```text
 Eligible → Attempted → Connected → Engaged → Draft → Confirmed → Repeat
@@ -496,7 +546,7 @@ Eligible → Attempted → Connected → Engaged → Draft → Confirmed → Rep
 | Confirmed | Explicit confirmation bound to summary hash | Confirmation record |
 | Repeat | Later order from same retailer | Order history |
 
-### 11.2 Metrics
+### 11.3 Metrics
 
 - Contact / connect rate
 - Successful conversation rate
@@ -505,28 +555,25 @@ Eligible → Attempted → Connected → Engaged → Draft → Confirmed → Rep
 - Assortment penetration
 - Cross-sell acceptance
 - Replenishment frequency
-- Cost per confirmed order
 - Human escalation rate
 - Complaint rate
 - Failed order rate
 - Repeat rate
 
-### 11.3 Unit economics
+### 11.4 Cost as a gate metric
+
+The decks do not lead with unit economics. Cost per confirmed order remains **one gate metric**, not the pitch:
 
 ```text
 Cost per confirmed order =
-  (telephony minutes × rate)
-+ (STT minutes × rate)
-+ LLM tokens
-+ TTS characters
-+ infrastructure
-+ human exception cost
+  (telephony minutes × rate) + (STT minutes × rate) + LLM tokens
++ TTS characters + infrastructure + human exception
 ÷ confirmed orders
 ```
 
-Measure per confirmed order, not per call. All vendor rates are inputs to be filled from contracts during the pilot.
+Vendor rates and the human baseline are pilot inputs. No saving or percentage is asserted.
 
-### 11.4 Pilot design
+### 11.5 Pilot design
 
 - One distributor.
 - Two languages.
@@ -535,11 +582,11 @@ Measure per confirmed order, not per call. All vendor rates are inputs to be fil
 - A/B against the existing human calling baseline, same window and cohort shape.
 - Gates pre-registered with sales operations and finance.
 
-### 11.5 Go / no-go gates
+### 11.6 Go / no-go gates
 
-Connect rate; confirmation rate; AOV; assortment; cost per confirmed order; complaint rate; DNC compliance; p95 latency and tool success. **No scale-up on an unmet gate.**
+Connect rate; confirmation rate; AOV; assortment; cost per confirmed order; escalation rate; complaint rate; DNC compliance; p95 latency and tool success. **No scale-up on an unmet gate.**
 
-### 11.6 Honesty rule
+### 11.7 Honesty rule
 
 Everything above is a measurement plan. The deck asserts **no** improvement percentage, saving or ROI. Any uplift is a hypothesis until the pilot measures it.
 
@@ -578,6 +625,7 @@ Sequencing rule: prove the loop, then the economics, then add capacity. Adding c
 | G-13 | Recording/consent policy absent | Blocked | No audio evidence/training | Legal/privacy | Approval + retention |
 | G-14 | No SSO/KMS/retention | P1 production | Security review failure | IT/security | Enterprise controls |
 | G-15 | Confirmed-order revision policy | P2 | Change after confirmation unclear | Business + OMS | Credit-note/revision policy |
+| G-16 | Application-level routing only | P1 production | No external L7, weighted routing or fair queue | Platform | Provider-aware admission + load test |
 
 ---
 
@@ -592,38 +640,44 @@ Because order truth, confirmation and audit must stay transactional while the do
 **3. How do you stop hallucination?**
 The model cannot set price, pack identity, stock, totals, confirmation or DNC. It requests typed tools; the backend validates and returns authoritative state. Confirmation is bound to a canonical summary hash, a stale read-back is rejected, and critical actions are audited.
 
-**4. Is the order revisioned?**
+**4. How does load balancing work?**
+A DID is a route, not a session. Each call gets its own runner, transcript and order context. An inbound number maps to an agent or the least-loaded active agent in the pool, with a per-agent ceiling; when the pool is full, the caller gets a busy message and a priority callback. Organisation admission is atomic, so two workers cannot both take the last slot. This is database-backed application-level routing, not an external L7 balancer, and it is not load-tested at carrier level.
+
+**5. What happens when the retailer interrupts?**
+Speech during playback cancels the TTS stream, sends `stop_audio`, flushes the browser queue and discards late audio. The new utterance becomes the next turn, so the agent answers the interruption rather than finishing the old sentence. Typed input does the same. It is covered by dedicated tests; the remaining limit is microphone echo tuning and the fact that takeover is not a SIP transfer.
+
+**6. Is the order revisioned?**
 The hash-bound confirmation is implemented; the immutable revision ledger and transcript-turn binding are accepted design (ADR 0003) and are not yet in the schema. I will not claim them as built. The current guarantee is: the confirmation must match the latest summary hash, and replay returns the same confirmed order without a duplicate event.
 
-**5. How do you reach 5 lakh calls/day?**
+**7. How do you reach 5 lakh calls/day?**
 Arithmetic first: 500,000 × 3 minutes over a 10-hour window is about 2,500 concurrent calls on average, 5,000 at 2× peak, 13.9 starts per second. That is a queueing and provider-contract problem. The plan is a campaign scheduler, sharded durable queue, stateless runners with session ownership, provider pools, backpressure, DLQ, partitions and per-tenant quotas. The binding constraint is provider concurrency and cost per minute.
 
-**6. What does it cost?**
-We model cost per confirmed order: telephony minutes + STT minutes + LLM tokens + TTS characters + infrastructure + human exception, divided by confirmed orders. We do not quote a saving before the pilot, because vendor rates and human baselines are not contracted yet.
+**8. What does it cost?**
+Cost per confirmed order is one gate metric, not the pitch. It is telephony + STT + LLM + TTS + infrastructure + human exception, divided by confirmed orders. We do not quote a saving before the pilot, because vendor rates and the human baseline are not contracted yet.
 
-**7. What about languages?**
+**9. What about languages?**
 Eleven Bulbul voices are configured. Hindi, English in mixed turns, Telugu (switch) and Gujarati (greeting/identity) were exercised live. The other seven are configured but not microphone-verified. The agent asks language first, switches explicitly and stays stable after confirmation. We do not promise an untested voice.
 
-**8. What happens when Sarvam or Twilio fails?**
+**10. What happens when Sarvam or Twilio fails?**
 TTS falls back to REST; a denied microphone falls back to typed input; an empty STT result returns to listening; a provider error produces an honest message and a callback/escalation path; DNC fails closed; the outbox retries and reclaims. There is no tested alternate-provider failover yet, and we do not claim multi-region availability.
 
-**9. Is stock live?**
+**11. Is stock live?**
 No. It is the supplied 2026-11-20 snapshot, labelled as such. We validate quantities against the mapped distributor line and reject oversell. Live stock and reservation need a distributor contract and freshness SLA. There is no soft-reservation code today.
 
-**10. What about GST?**
+**12. What about GST?**
 Unresolved by design. Orders carry `tax_status="unresolved"` and no tax amount. We will not invent a rate or an inclusive/exclusive basis. The service boundary is ready for the business decision.
 
-**11. How do you prove business impact?**
-We do not assert impact. The prototype emits the events to measure eligible → attempted → connected → engaged → draft → confirmed → repeat, plus cost per confirmed order and complaint/DNC rates. The pilot is a four-week A/B against human calling with pre-registered gates.
+**13. How do you prove business impact?**
+We do not assert impact. The prototype emits the events to measure eligible → attempted → connected → engaged → draft → confirmed → repeat, plus escalation, complaint and DNC rates. The pilot is a four-week A/B against human calling with pre-registered gates, including cost per confirmed order.
 
-**12. What is missing before production?**
+**14. What is missing before production?**
 Live carrier/DID and consent policy, streaming STT, OMS contract, GST and inventory decisions, distributor registry, immutable revision ledger, SIP transfer, external notifications, multi-region/HA, SSO/KMS, retention policy and a real load test. They are listed as gaps, not hidden.
 
-**13. Why browser, not PSTN, for the demo?**
+**15. Why browser, not PSTN, for the demo?**
 No carrier account, KYC or public tunnel exists in this environment; a trial account cannot run the media bridge. The brief permits a clearly identified simulated/browser setup. The PSTN adapters are written so the same conversation and order rules carry over when a carrier is available.
 
-**14. What would you do in the first 30 days?**
-Run the pilot loop end to end with one distributor and two languages; connect one live DID with consent and quiet hours; measure p50/p95 and cost per confirmed order; sign the OMS and inventory contracts; and decide GST and distributor identity. No national rollout.
+**16. What would you do in the first 30 days?**
+Run the pilot loop end to end with one distributor and two languages; connect one live DID with consent and quiet hours; measure p95 and the gate metrics; sign the OMS and inventory contracts; and decide GST and distributor identity. No national rollout.
 
 ---
 
@@ -644,6 +698,7 @@ Run the pilot loop end to end with one distributor and two languages; connect on
 | LLM evals | `docs/testing/llm-evals.md`, `llm-eval-set.json`, `backend/scripts/run_llm_evals.py` |
 | Golden set | `docs/testing/golden-edge-cases.md`, `golden-set.json` |
 | Voice/telephony | `docs/architecture/telephony-provider.md`, `docs/telephony/inbound-and-outbound.md` |
+| Concurrency and barge-in | `backend/tests/unit/test_voice_guards.py`, `backend/tests/unit/test_telephony.py`, `backend/tests/integration/test_agents.py`, `backend/tests/integration/test_call_lifecycle.py` |
 | Demo | `docs/testing/inbound-demo.md`, `backend/scripts/telephony_smoke.py` |
 
 Verification commands:

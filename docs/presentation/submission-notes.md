@@ -65,19 +65,25 @@ Close on the roadmap and the ask: “A telephony sandbox and the data contracts 
 
 ## 4. Three-minute scalability narrative
 
-**Slide 1 — capacity.**
-“500,000 calls at 3 minutes is 1.5 million call-minutes. Over a 10-hour window that is 2,500 concurrent on average, 5,000 at 2× peak, 13.9 call starts per second. This is arithmetic, not measured throughput.”
-Then the flow: scheduler → sharded queue → stateless runners → provider pools → domain APIs. Controls: quotas, backpressure, circuit breakers, jittered retries, DLQ, idempotent attempts, queue-wait and p95 SLOs.
-“The binding constraint is provider concurrency and cost per minute, not the database alone.”
+The scalability deck is the system-design artifact. Everything on it serves the NFR: 500k calls/day, 5k peak, p95 simple turn ≤ 1 s, strong order consistency, tenant isolation, no lost side effects, fail visible.
 
-**Slide 2 — edges.**
-“One conversation core, many local adapters.” Regions and data residency; language packs and per-accent ASR measurement; distributor adapters with snapshot freshness and idempotent order IDs; provider failure with circuit breakers, alternate providers, DLQ and callback recovery.
-Say clearly: “Today is one region, one database, one provider path, no load test. Everything on the target side is proposed.”
+**Slide 1 — NFR + HLD.**
+“The NFR is the brief: 500,000 calls a day. 500,000 × 3 minutes over a 10-hour window is 2,500 concurrent on average, 5,000 at 2× peak, 13.9 starts per second. That is arithmetic, not measured throughput.”
+Walk the HLD: browser/PSTN → stateless access tier → one voice runner per call → deterministic domain core (modular monolith) → PostgreSQL primary/replicas/partitions, Redis, worker + outbox → provider pools. Point at the scale-unit table: API, runners and workers scale horizontally; PostgreSQL and providers do not.
+“The binding constraint is provider concurrency and cost per minute, not application servers.”
 
-**Slide 3 — rollout and operations.**
-Pilot 5,000 / cluster 50,000 / national 500,000, with gates between phases: connect, confirmation, AOV, assortment, cost per confirmed order, complaints, DNC, p95.
-Concurrency and load balancing: one DID carries many legs; each call gets its own runner and order context. The agent pool routes to the least-loaded active agent with a per-agent ceiling; organisation admission is atomic and returns 429 before overload. Today this is database-backed routing, not an external L7; at national scale it becomes provider-aware pools plus a queue.
-Risks and mitigations, then the ask.
+**Slide 2 — LLD.**
+“The HLD only works because three synchronous mechanisms are correct.”
+Admission: signature + CallSid dedupe → global DID resolve → DNC/consent/quiet hours → atomic advisory lock with one active call per retailer and an organisation cap → session + signed media token → TwiML/WS. Reject before side effects with 409/429.
+Session: listening → thinking → speaking → listening; one runner per call; speech during playback cancels TTS, sends stop_audio, flushes playback and answers only the new turn.
+Writes: order + items + audit + outbox in one transaction; unique constraints; SKIP LOCKED outbox with retries and stale reclaim; summary hash rejects stale confirmation; partition candidates.
+Close with the bottleneck table: DB lock → distributed admission; single primary → replicas + partitions; provider concurrency → pools + quotas; queue starvation → sharded fair queue; session ownership → Redis; long read-backs → streaming STT.
+
+**Slide 3 — decisions + NFR convergence.**
+Each decision has a trigger: monolith → extract voice/worker at tier load; outbox → broker at backlog; DB lock → distributed admission at multi-region; DB routing → provider-aware pools at 5k concurrency; single Postgres → replicas/partitions at saturation; snapshot → live feed on contract; single region → multi-AZ, then multi-region on residency.
+Then the NFR table: throughput, concurrency, latency, consistency, availability, tenancy — target vs today. “The gap is the roadmap, not a hidden claim.”
+Rollout: pilot 5k with a 100-call test → cluster 50k with regional queues → national 500k with multi-region and provider contracts. Gate on provider error budget, queue-wait p95, connect p95, tool success, cost per confirmed order, DNC/complaints.
+Ask: telephony sandbox and provider rate/concurrency contracts to run the load test.
 
 ## 5. Live demo, if asked
 

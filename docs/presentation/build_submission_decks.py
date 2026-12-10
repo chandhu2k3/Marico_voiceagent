@@ -712,259 +712,278 @@ def make_scalability_deck() -> Path:
     prs.slide_width = Inches(13.333)
     prs.slide_height = Inches(7.5)
 
-    # 1 — capacity maths and reference architecture -------------------------
+    # 1 — scalability NFR + HLD ---------------------------------------------
     slide = slide_base(prs)
-    header(slide, "Scalability approach · 1 of 3", "5 lakh calls/day is a queueing and provider-capacity problem")
+    header(slide, "Scalability · NFR and HLD · 1 of 3", "500k calls/day at 5k peak: stateless tiers, one transactional core")
 
-    math_cards = [
+    metrics = [
         ("500,000", "calls / day"),
         ("10 h", "calling window"),
         ("3 min", "average call"),
         ("2,500", "average concurrent"),
         ("5,000", "peak at 2×"),
-        ("13.9", "call starts / second"),
+        ("13.9", "starts / second"),
     ]
     x = 0.62
-    for value, label in math_cards:
-        card(slide, x, 1.34, 1.9, 0.82)
-        text(slide, x + 0.12, 1.42, 1.66, 0.34, value, size=15, bold=True, color=INK)
-        text(slide, x + 0.12, 1.77, 1.66, 0.2, label, size=6.8, color=MUTED)
+    for value, label in metrics:
+        card(slide, x, 1.28, 1.9, 0.66)
+        text(slide, x + 0.12, 1.34, 1.66, 0.3, value, size=14, bold=True, color=INK)
+        text(slide, x + 0.12, 1.63, 1.66, 0.2, label, size=6.4, color=MUTED)
         x += 2.0
-    text(slide, 0.62, 2.2, 12.0, 0.2, "500,000 × 3 min ÷ 600 min = 2,500 concurrent. Arithmetic, not measured throughput.", size=7.4, color=MUTED)
+    text(slide, 0.62, 2.0, 8.1, 0.2, "Little's Law: 13.9 starts/s × 180 s ≈ 2,500 concurrent. Planning model, not measured throughput.", size=6.8, color=MUTED)
 
-    flow = [
-        ("Campaign scheduler", "quotas · windows · consent"),
-        ("Sharded queue", "region · distributor · language"),
-        ("Stateless runners", "Redis session ownership"),
-        ("Provider pools", "telephony · STT · LLM · TTS"),
-        ("Domain APIs", "Postgres · Redis · outbox"),
-    ]
-    x = 0.62
-    for index, (title, body) in enumerate(flow):
-        highlighted = index == 2
-        card(slide, x, 2.56, 2.22, 0.85, fill=INK if highlighted else CARD, border=INK if highlighted else LINE)
-        text(slide, x + 0.14, 2.65, 1.95, 0.34, title, size=8.2, bold=True, color=WHITE if highlighted else INK)
-        text(slide, x + 0.14, 2.99, 1.95, 0.34, body, size=6.8, color=DIM if highlighted else MUTED)
-        if index < len(flow) - 1:
-            arrow(slide, x + 2.24, 2.92, 0.1, 0.13)
-        x += 2.37
+    # HLD diagram
+    # channels
+    card(slide, 0.62, 2.28, 3.95, 0.44, fill=SOFT)
+    text(slide, 0.76, 2.35, 2.5, 0.24, "Browser mic + typed fallback", size=7.4, bold=True)
+    badge(slide, 3.62, 2.36, 0.82, 0.18, "DEMO", fill=GREEN, color=WHITE, size=6.2)
+    card(slide, 4.7, 2.28, 4.15, 0.44, fill=SOFT)
+    text(slide, 4.84, 2.35, 2.9, 0.24, "PSTN DID · inbound / outbound", size=7.4, bold=True)
+    badge(slide, 7.86, 2.36, 0.88, 0.18, "CODE READY", fill=AMBER, color=WHITE, size=6.2)
+    down_arrow(slide, 2.45, 2.75, 0.14, 0.12)
+    down_arrow(slide, 6.55, 2.75, 0.14, 0.12)
 
-    card(slide, 0.62, 3.62, 5.95, 1.95)
-    text(slide, 0.8, 3.7, 5.5, 0.2, "CONTROLS THAT KEEP IT STABLE", size=7, bold=True, color=AMBER)
-    bullets(
+    # access
+    card(slide, 0.62, 2.9, 8.23, 0.4, fill=CARD)
+    text(slide, 0.78, 2.97, 7.9, 0.24, "ACCESS TIER — HTTPS / WSS · JWT + short-lived ticket · rate limit · server-derived tenant · stateless × N", size=6.9, color=INK)
+    down_arrow(slide, 4.62, 3.33, 0.14, 0.12)
+
+    # voice + providers
+    card(slide, 0.62, 3.48, 5.25, 0.56, fill=CARD)
+    text(slide, 0.78, 3.54, 4.9, 0.2, "REALTIME VOICE TIER", size=6.4, bold=True, color=AMBER)
+    text(slide, 0.78, 3.72, 4.9, 0.28, "1 runner per call · VAD + barge-in · TTS queue · no shared turn state", size=6.8, color=INK)
+    arrow(slide, 5.9, 3.69, 0.18, 0.12)
+    card(slide, 6.12, 3.48, 2.73, 0.56, fill=CARD)
+    text(slide, 6.26, 3.54, 2.45, 0.2, "PROVIDER POOLS", size=6.4, bold=True, color=AMBER)
+    text(slide, 6.26, 3.72, 2.45, 0.28, "Twilio media · Sarvam voice · OMS stub", size=6.6, color=MUTED)
+    down_arrow(slide, 4.62, 4.07, 0.14, 0.12)
+
+    # domain core
+    card(slide, 0.62, 4.22, 8.23, 0.58, fill=INK, border=INK)
+    text(slide, 0.82, 4.28, 7.9, 0.2, "DOMAIN CORE — MODULAR MONOLITH (same rules for voice and REST)", size=6.4, bold=True, color=WHITE)
+    text(slide, 0.82, 4.47, 7.9, 0.26, "identity · retailer · catalogue/pack · inventory · orders · suppression · campaigns · calls · platform/outbox · audit", size=6.7, color=BODY_DARK)
+    down_arrow(slide, 4.62, 4.83, 0.14, 0.12)
+
+    # data tier
+    card(slide, 0.62, 4.98, 3.25, 0.5, fill=CARD)
+    text(slide, 0.76, 5.03, 3.0, 0.2, "POSTGRESQL", size=6.3, bold=True, color=AMBER)
+    text(slide, 0.76, 5.19, 3.0, 0.26, "orders + audit · primary → replicas · partitions", size=6.5, color=INK)
+    card(slide, 3.97, 4.98, 1.52, 0.5, fill=CARD)
+    text(slide, 4.1, 5.03, 1.32, 0.2, "REDIS", size=6.3, bold=True, color=AMBER)
+    text(slide, 4.1, 5.19, 1.32, 0.26, "limits · tickets", size=6.5, color=INK)
+    card(slide, 5.59, 4.98, 3.26, 0.5, fill=CARD)
+    text(slide, 5.73, 5.03, 3.0, 0.2, "WORKER + OUTBOX", size=6.3, bold=True, color=AMBER)
+    text(slide, 5.73, 5.19, 3.0, 0.26, "SKIP LOCKED · retries · DLQ", size=6.5, color=INK)
+
+    # observability
+    card(slide, 0.62, 5.6, 8.23, 0.34, fill=SOFT, border=SOFT)
+    text(slide, 0.78, 5.66, 7.9, 0.22, "OBSERVABILITY — metrics · per-turn latency · logs · audit → traces + p95 SLOs (proposed)", size=6.6, color=MUTED)
+
+    # scale units
+    table_block(
         slide,
-        0.8,
-        3.96,
-        5.55,
-        1.55,
+        8.95,
+        2.28,
+        [1.22, 2.55],
+        [0.24] + [0.4] * 6,
+        ["TIER", "SCALE UNIT"],
         [
-            "Per-tenant, per-agent and per-provider quotas; 429 before overload.",
-            "Backpressure, circuit breakers and health-based provider routing.",
-            "Retries with jitter/backoff, dead-letter queues, idempotent attempts.",
-            "Queue wait, p95 connect and tool success as SLOs.",
-            "Cost per confirmed order tracked per tenant and provider.",
-            "Stuck sessions reclaimed; queue backlog alerted.",
+            ("Access / API", "stateless replicas, any N"),
+            ("Voice runner", "1 per call; horizontal"),
+            ("Worker", "per job; horizontal"),
+            ("PostgreSQL", "primary → replicas → partitions"),
+            ("Redis", "HA; session registry at scale"),
+            ("Providers", "concurrency contracts"),
         ],
-        size=7.8,
-        space=3,
+        size=6.6,
+        header_size=6.4,
+        header_fill=INK,
+        body_fill=CARD,
     )
+    card(slide, 8.95, 5.08, 3.77, 0.86, fill=INK, border=INK)
+    text(slide, 9.1, 5.14, 3.45, 0.2, "TODAY → TARGET", size=6.2, bold=True, color=DIM)
+    text(slide, 9.1, 5.32, 3.5, 0.56, "Today: 1 process · 1 DB · 100-call cap\nTarget: N runners · partitioned DB · provider pools", size=6.4, color=WHITE, spacing=1.1)
 
-    card(slide, 6.75, 3.62, 5.96, 1.95, fill=INK, border=INK)
-    text(slide, 6.95, 3.7, 5.5, 0.2, "TRADE-OFF", size=7, bold=True, color=DIM)
-    text(
-        slide,
-        6.95,
-        3.98,
-        5.45,
-        1.0,
-        "An async queue and stateless runners buy burst tolerance and independent scaling, but add eventual consistency, orchestration and DLQ operations. Start single-region with partitioned tables; split regions only when latency, residency or provider coverage demands it.",
-        size=9,
-        color=WHITE,
-        spacing=1.25,
-    )
-    text(
-        slide,
-        6.95,
-        5.0,
-        5.45,
-        0.4,
-        "The queue is also where consent, quiet hours and frequency caps are enforced.",
-        size=8,
-        color=DIM,
-    )
-
-    card(slide, 0.62, 5.75, 12.09, 0.66, fill=SOFT, border=SOFT)
-    text(slide, 0.8, 5.84, 11.7, 0.22, "Binding constraints", size=7, bold=True, color=AMBER)
-    text(slide, 0.8, 6.04, 11.7, 0.26, "Provider concurrency and ₹/minute — not the database alone. Today: one database, a 100-call admission cap and no load test.", size=8.2, color=INK)
+    # NFR bar
+    card(slide, 0.62, 6.08, 12.1, 0.42, fill=SOFT, border=SOFT)
+    text(slide, 0.78, 6.14, 2.0, 0.2, "NFR TO HOLD", size=6.2, bold=True, color=AMBER)
+    text(slide, 2.0, 6.14, 10.55, 0.28, "500k/day · 5k peak · p95 simple ≤1 s · strong order consistency · tenant isolation · fail visible, never fake success", size=6.9, color=INK)
+    text(slide, 0.62, 6.55, 12.0, 0.2, "Current evidence: 100-call admission cap, per-agent ceiling 10, one active call per retailer. No carrier load test yet.", size=6.5, color=MUTED)
     footer(slide, 1)
     notes(
         slide,
-        "Do the arithmetic in the room: 500,000 calls at 3 minutes is 1.5 million call-minutes; over a 10-hour window that is 2,500 concurrent calls on average, 5,000 at 2× peak, and 13.9 call starts per second. Label it capacity planning, not measured throughput — no load test has been run.\n\n"
-        "The queue is the shock absorber. The scheduler enforces quotas and calling windows; the queue is sharded by region, distributor and language so one noisy tenant or language cannot starve the rest; runners are stateless with Redis session ownership; provider pools cap concurrency per vendor; domain APIs keep the business rules shared.\n\n"
-        "The binding constraint at this volume is telephony and voice-provider concurrency and cost per minute, not PostgreSQL. That is why the scaling plan invests in provider pools, backpressure and cost controls before it invests in database sharding.\n\n"
-        "Trade-off: an async pipeline adds eventual consistency and operational surface (DLQ, replay, orchestration). We start single-region, partition the large tables, and split regions only when latency, residency or provider coverage justifies it.\n\n"
-        "Current reality: modular monolith, one database, an atomic 100-call organisation admission cap, one active call per retailer, and per-agent ceilings. No load test, no fair queue, no external admission service.",
+        "This slide is the HLD, and the NFR is the brief: 500,000 retailer calls in a day. Do the arithmetic out loud. 500,000 × 3 minutes = 1.5 million call-minutes. Over a 10-hour window that is 2,500 concurrent calls on average, 5,000 at 2× peak, and 500,000 ÷ 36,000 seconds = 13.9 call starts per second. Little's Law gives the same concurrency. Say clearly that this is a planning model, not measured throughput.\n\n"
+        "The HLD separates four scaling concerns. Access and API are stateless and replicate horizontally. The realtime voice tier is one runner per call, so it scales with calls, not with users. The domain core is a modular monolith because order truth, confirmation, inventory and audit must stay in one transaction. The data tier is the only place that needs vertical capacity, replicas and partitions. Providers are a contract boundary: telephony, STT/LLM/TTS and OMS each have their own concurrency and quotas.\n\n"
+        "The right-hand table is the scale unit per tier. If asked what scales independently: API replicas, voice runners and workers. If asked what does not: PostgreSQL primary and provider accounts. That is exactly why the plan invests in provider contracts and partitioning before it invests in a bigger application tier.\n\n"
+        "Boundaries to state: today one process and one database; the 100-call organisation cap is an admission guard, not a load-tested guarantee; Redis currently carries rate-limit counters, while session ownership in Redis is the target for multi-worker/multi-region voice; the OMS edge is a stub, not an integration.",
     )
 
-    # 2 — regions, languages, distributors, provider failure -----------------
+    # 2 — LLD: mechanisms that make it scale ---------------------------------
     slide = slide_base(prs)
-    header(slide, "Scalability approach · 2 of 3", "Scale the edges; keep one conversation core")
+    header(slide, "Scalability · LLD · 2 of 3", "The scaling mechanisms: admission, stateless sessions, replay-safe writes")
 
-    columns = [
-        ("REGIONS & DATA", [
-            "Regional call routing; data residency per market.",
-            "Partition calls and transcripts; read replicas for context.",
-            "Regional runners own sessions; one domain contract.",
-            "RTO/RPO agreed with the business before launch.",
-        ]),
-        ("LANGUAGES", [
-            "11 voices configured; 4 live-exercised.",
-            "Per-language prompt, pronunciation and QA packs.",
-            "Measure ASR accuracy per accent; do not promise unverified voices.",
-            "Human fallback for unsupported or low-confidence turns.",
-        ]),
-        ("DISTRIBUTORS", [
-            "One adapter per distributor: stock, price, order ack.",
-            "Snapshot freshness contract and explicit timestamp.",
-            "Idempotent order IDs; replay-safe acknowledgement.",
-            "Regional catalogue and pack differences behind one domain API.",
-        ]),
-        ("PROVIDER FAILURE", [
-            "Multi-provider pools for telephony and TTS.",
-            "Circuit breakers and health-based routing.",
-            "Failover to REST TTS; alternative STT path.",
-            "DLQ plus callback recovery; never fake success.",
-        ]),
+    # column A: admission
+    card(slide, 0.62, 1.28, 3.95, 4.34)
+    text(slide, 0.78, 1.36, 3.5, 0.2, "CALL ADMISSION · SYNC PATH", size=6.8, bold=True, color=AMBER)
+    text(
+        slide,
+        0.78,
+        1.62,
+        3.6,
+        3.2,
+        "1  Verify signature + dedupe by CallSid\n\n2  Resolve DID globally: (provider, phone)\n\n3  DNC → consent → quiet hours\n\n4  Atomic admission: advisory lock, one active call per retailer, organisation cap\n\n5  Insert session + signed media token\n\n6  Return TwiML / accept WebSocket",
+        size=7.2,
+        color=INK,
+        spacing=1.18,
+    )
+    text(slide, 0.78, 5.0, 3.55, 0.4, "Reject before side effects: 409 / 429. No half-created session.", size=6.5, color=MUTED)
+
+    # column B: session + turn loop
+    card(slide, 4.72, 1.28, 3.95, 4.34)
+    text(slide, 4.88, 1.36, 3.5, 0.2, "SESSION · TURN LOOP", size=6.8, bold=True, color=AMBER)
+    states = [("listening", 1.62), ("thinking", 2.08), ("speaking", 2.54), ("listening", 3.0)]
+    for label, sy in states:
+        card(slide, 4.88, sy, 3.6, 0.32, fill=SOFT, border=LINE)
+        text(slide, 4.88, sy + 0.06, 3.6, 0.2, label, size=7, bold=True, color=INK, align=PP_ALIGN.CENTER)
+        if sy < 3.0:
+            down_arrow(slide, 6.6, sy + 0.34, 0.12, 0.08)
+    text(
+        slide,
+        4.88,
+        3.48,
+        3.6,
+        1.75,
+        "speech during speaking → cancel TTS → stop_audio → flush → answer the new turn\n\ntools: identity → pack/stock → draft → confirm\n\ntakeover: state=human; retailer turns ignored",
+        size=7.1,
+        color=INK,
+        spacing=1.15,
+    )
+    text(slide, 4.88, 4.35, 3.6, 0.24, "STT is REST today; streaming STT is the next latency lever.", size=6.4, color=MUTED)
+    text(slide, 4.88, 5.0, 3.6, 0.4, "One runner per call; transcript, order context and TTS queue are isolated.", size=6.3, color=MUTED)
+
+    # column C: write path
+    card(slide, 8.82, 1.28, 3.95, 4.34)
+    text(slide, 8.98, 1.36, 3.5, 0.2, "WRITE PATH · REPLAY-SAFE", size=6.8, bold=True, color=AMBER)
+    bullets(
+        slide,
+        8.98,
+        1.64,
+        3.6,
+        3.2,
+        [
+            "orders + items + audit + outbox in one transaction.",
+            "unique: provider_call_sid · (provider, phone) · (order_id, pack_id).",
+            "outbox: FOR UPDATE SKIP LOCKED · attempts · backoff · stale reclaim.",
+            "confirmation: canonical hash; stale read-back → 409; replay → same order.",
+            "idempotency key: org + scope + fingerprint; confirmation replay is state + hash.",
+            "partition: calls (org, started_at) · transcripts (session) · outbox (status, available_at).",
+            "indexes: calls (org, status, started_at) · callbacks (org, status, due_at).",
+        ],
+        size=7.3,
+        space=8,
+        leading=1.18,
+    )
+    text(slide, 8.98, 5.0, 3.6, 0.4, "Eventual consistency only for notifications and analytics.", size=6.3, color=MUTED)
+
+    # bottom: bottlenecks under load
+    text(slide, 0.62, 5.72, 12.0, 0.2, "WHERE IT BREAKS UNDER LOAD — AND THE DESIGN ANSWER", size=6.8, bold=True, color=AMBER)
+    limits = [
+        ("DB admission lock", "distributed admission service"),
+        ("Single Postgres primary", "read replicas + partitions"),
+        ("Provider concurrency", "pools + quotas + backpressure"),
+        ("Queue starvation", "sharded fair queue"),
+        ("Session ownership", "Redis registry per session"),
+        ("Long read-backs", "streaming STT + shorter turns"),
     ]
-    x = 0.62
-    for title, items in columns:
-        card(slide, x, 1.34, 2.92, 2.1)
-        text(slide, x + 0.16, 1.43, 2.6, 0.2, title, size=7, bold=True, color=AMBER)
-        bullets(slide, x + 0.16, 1.7, 2.62, 1.68, items, size=8.6, space=5, leading=1.1)
-        x += 3.04
+    for index, (today, answer) in enumerate(limits):
+        col = index % 3
+        row = index // 3
+        x = 0.62 + col * 4.1
+        y = 5.96 + row * 0.44
+        card(slide, x, y, 3.9, 0.38, fill=CARD)
+        text(slide, x + 0.12, y + 0.04, 3.66, 0.3, f"{today} → {answer}", size=6.5, color=INK)
 
-    # current vs target
-    card(slide, 0.62, 3.54, 4.95, 0.9)
-    text(slide, 0.8, 3.61, 4.5, 0.2, "TODAY", size=7, bold=True, color=MUTED)
-    text(slide, 0.8, 3.82, 4.6, 0.55, "1 region · 1 PostgreSQL · 1 provider path\nbrowser channel demonstrated · no load test", size=8.8, color=INK, spacing=1.2)
-    arrow(slide, 5.68, 3.9, 0.28, 0.16)
-    card(slide, 6.1, 3.54, 6.61, 0.9, fill=INK, border=INK)
-    text(slide, 6.3, 3.61, 6.1, 0.2, "TARGET — PROPOSED, NOT IMPLEMENTED", size=7, bold=True, color=AMBER)
-    text(slide, 6.3, 3.82, 6.2, 0.55, "multi-AZ managed PostgreSQL · regional runners · provider pools\nDLQ · agreed RTO/RPO · partitioned calls and transcripts", size=8.8, color=WHITE, spacing=1.2)
-
-    # failure drills
-    text(slide, 0.62, 4.55, 12.0, 0.2, "FAILURE DRILLS BEFORE NATIONAL — PROPOSED", size=7, bold=True, color=AMBER)
-    drills = [
-        ("Provider outage", "circuit breaker → alternate provider → DLQ replay"),
-        ("Region loss", "regional runners · data residency · agreed RTO/RPO"),
-        ("Language regression", "per-language eval set · human fallback"),
-    ]
-    x = 0.62
-    for title, body in drills:
-        card(slide, x, 4.77, 3.9, 0.82)
-        text(slide, x + 0.16, 4.85, 3.6, 0.22, title, size=8.4, bold=True)
-        text(slide, x + 0.16, 5.1, 3.6, 0.4, body, size=7.6, color=MUTED, spacing=1.1)
-        x += 4.1
-
-    card(slide, 0.62, 5.72, 12.09, 0.55, fill=SOFT, border=SOFT)
-    text(slide, 0.8, 5.78, 3.0, 0.2, "THE PRINCIPLE", size=7, bold=True, color=AMBER)
-    text(slide, 0.8, 5.96, 11.7, 0.26, "Fork the data and compliance edges — never the order rules. One conversation core, many local adapters.", size=8.6, bold=True, color=INK)
-    text(slide, 0.62, 6.4, 12.0, 0.24, "None of the target controls above is implemented today: single region, single database, no provider failover, no load test.", size=7.6, color=MUTED)
     footer(slide, 2)
     notes(
         slide,
-        "The core stays one product. Regions, languages, distributors and providers are edges with their own tests and owners. If every market forks the agent logic, quality and auditability collapse.\n\n"
-        "Regions: route calls to the nearest runner, keep data resident where required, partition call and transcript tables, and use read replicas for context reads. Revisit when latency or residency forces a split — not before.\n\n"
-        "Languages: 11 Bulbul voices are configured. Hindi, English in mixed turns, Telugu (switch) and Gujarati (greeting/identity) were exercised live; the other seven are configured but not live-verified. Each language needs its own prompt, pronunciation and QA pack, and we measure ASR accuracy per accent instead of promising coverage.\n\n"
-        "Distributors: each distributor adapter translates stock, price and order acknowledgement into one domain contract. Snapshot freshness is explicit; dated stock is never called live. Order IDs are idempotent so a retry cannot duplicate an order.\n\n"
-        "Provider failure: multi-provider pools, circuit breakers, health-based routing, REST TTS fallback, DLQ and callback recovery. Today only the REST TTS fallback and honest-error paths exist; alternate-provider failover is proposed.\n\n"
-        "Say plainly: everything on the target side is proposed. The prototype is single-region with one database.",
+        "This is the LLD: the mechanisms that make the HLD actually scale. Walk the three columns as three paths.\n\n"
+        "Admission is synchronous and must be cheap and atomic. The webhook is deduplicated by provider CallSid; the DID is resolved globally so two tenants cannot own the same number; DNC, consent and quiet hours are checked before anything is created; then a PostgreSQL advisory lock keyed by organisation serialises stale cleanup, capacity count and insert. That gives one active call per retailer and an organisation cap without a distributed lock service. When it fails, it returns 409 or 429 before side effects. The schema has the uniqueness constraints to back this up.\n\n"
+        "The session is the unit of isolation. Each call gets its own runner, transcript, order context and TTS queue; one DID is a route, not a session. The turn loop is listening → thinking → speaking → listening. The important scaling property is cancellation: speech during playback sets cancel_speaking, sends stop_audio, closes the TTS socket and drops late chunks, so a long answer never blocks the next turn. Tools are typed and validated server-side; the model cannot mutate price, stock or confirmation.\n\n"
+        "Writes are replay-safe. Order, items, audit and outbox commit in one transaction. Outbox workers claim with SKIP LOCKED, so N workers do not double-deliver; retries are bounded and stale claims are reclaimed. Confirmation is bound to a canonical summary hash, so a stale read-back is rejected. Idempotency keys are organisation- and scope-scoped with a request fingerprint. Partition candidates are calls, transcripts and outbox.\n\n"
+        "Then the honest bottleneck list. Each one has a design answer and a trigger: the database advisory lock becomes a distributed admission service at multi-region; the single primary gets replicas and partitions when read or write saturation appears; provider concurrency is managed with pools and quotas; queue starvation needs a sharded fair queue; session ownership moves to Redis when runners are multi-worker; long read-backs are shortened with streaming STT. None of the target answers is claimed as built.",
     )
 
-    # 3 — rollout, gates, economics, risks ----------------------------------
+    # 3 — decisions, evolution, NFR convergence -----------------------------
     slide = slide_base(prs)
-    header(slide, "Scalability approach · 3 of 3", "Prove the loop, prove the operations, then add capacity")
+    header(slide, "Scalability · decisions and evolution · 3 of 3", "Every decision has a scaling trigger; the NFR decides when to pull it")
 
-    phases = [
-        ("PILOT", "5,000 retailers · 1 distributor\n2 languages · 4 weeks\nhuman A/B baseline"),
-        ("CLUSTER", "50,000 retailers · 10 distributors\n4 languages · regional queues\nprovider mix and quotas"),
-        ("NATIONAL", "5 lakh calls/day · multi-region\n11 languages · carrier + OMS contracts\nfull observability and DLQ"),
-    ]
-    x = 0.62
-    for index, (title, body) in enumerate(phases):
-        card(slide, x, 1.34, 3.95, 1.0, fill=INK if index == 2 else CARD, border=INK if index == 2 else LINE)
-        text(slide, x + 0.2, 1.41, 3.5, 0.2, title, size=7, bold=True, color=AMBER if index < 2 else DIM)
-        text(slide, x + 0.2, 1.62, 3.55, 0.68, body, size=8.2, color=INK if index < 2 else WHITE, spacing=1.12)
-        x += 4.07
-
-    card(slide, 0.62, 2.5, 5.95, 1.6)
-    text(slide, 0.8, 2.58, 5.5, 0.2, "GATES BETWEEN PHASES", size=7, bold=True, color=AMBER)
-    bullets(
-        slide,
-        0.8,
-        2.83,
-        5.55,
-        1.2,
-        [
-            "Connect, confirmation and AOV versus the human baseline.",
-            "Cost per confirmed order, escalation and complaint rate.",
-            "p95 latency, tool success, queue wait and DNC compliance.",
-            "Owner: sales ops and finance; reviewed weekly.",
-            "Scale the next phase only when the gate is met.",
-        ],
-        size=8.4,
-        space=4,
-    )
-
-    card(slide, 6.75, 2.5, 5.96, 1.6, fill=INK, border=INK)
-    text(slide, 6.95, 2.58, 5.5, 0.2, "CONCURRENCY AND LOAD BALANCING", size=7, bold=True, color=DIM)
-    bullets(
-        slide,
-        6.95,
-        2.83,
-        5.45,
-        1.2,
-        [
-            "One DID carries many legs; each call gets its own runner and order context.",
-            "Least-loaded active agent + per-agent ceiling (default 10).",
-            "Atomic org admission cap (100 today); 429 before overload.",
-            "Target: provider-aware pools and queue; external L7 only when justified.",
-        ],
-        size=7.8,
-        color=WHITE,
-        space=3,
-        leading=1.05,
-    )
-
-    risk_rows = [
-        ("Carrier quality / caller ID", "Multi-provider sandbox before scale"),
-        ("ASR accuracy by accent", "Per-language QA; human fallback"),
-        ("Hallucination", "Deterministic tools + audit + hash"),
-        ("Inventory freshness", "Snapshot contract with an SLA"),
-        ("Consent / TRAI compliance", "Gate at dial + evidence + DNC"),
-        ("No OMS contract", "Adapter + idempotent submission"),
-    ]
     table_block(
         slide,
         0.62,
-        4.26,
-        [3.6, 8.49],
-        [0.26] + [0.31] * 6,
-        ["RISK", "MITIGATION"],
-        risk_rows,
-        size=7.6,
-        header_size=7,
+        1.28,
+        [1.85, 1.85, 2.25, 1.65],
+        [0.24] + [0.47] * 7,
+        ["DECISION", "WHY IT SCALES NOW", "AT 5 LAKH / DAY", "TRIGGER"],
+        [
+            ("Modular monolith", "one transaction, ship while domain moves", "extract voice + worker tiers", "tier load or team ownership"),
+            ("Outbox + retries", "no lost or duplicate side effects", "queue-per-domain / broker", "backlog or >1k events/s"),
+            ("DB admission lock", "atomic without Redis", "distributed admission", "multi-region"),
+            ("Least-loaded routing", "simple pool, no L7", "provider-aware pool + queue", "5k concurrent calls"),
+            ("Single Postgres", "ACID order truth", "replicas + partitions", "read/write saturation"),
+            ("Snapshot inventory", "honest, no fake stock", "live feed + reservation", "data contract"),
+            ("Single region", "speed and simplicity", "multi-AZ → multi-region", "residency or latency"),
+        ],
+        size=6.5,
+        header_size=6.4,
+        body_fill=CARD,
     )
 
-    text(slide, 0.62, 6.55, 12.0, 0.24, "Ask: a telephony sandbox, distributor data contracts, and decisions on GST, live inventory and distributor identity.", size=8.6, color=AMBER)
+    # NFR convergence
+    card(slide, 8.45, 1.28, 4.27, 3.52, fill=INK, border=INK)
+    text(slide, 8.62, 1.34, 3.9, 0.2, "NFR CONVERGENCE", size=6.8, bold=True, color=DIM)
+    text(slide, 9.86, 1.58, 1.5, 0.18, "TARGET", size=5.6, bold=True, color=AMBER)
+    text(slide, 11.4, 1.58, 1.2, 0.18, "TODAY", size=5.6, bold=True, color=AMBER)
+    nfr_items = [
+        ("Throughput", "500k/day · 13.9/s", "100-call cap, no load test"),
+        ("Concurrency", "5,000 peak", "2,500 avg modelled; not measured"),
+        ("Latency", "p95 simple ≤1 s", "0.56–0.97 s local; no p95"),
+        ("Consistency", "strong for orders", "single tx + summary hash"),
+        ("Availability", "fail visible, no loss", "fallbacks; single DB"),
+        ("Tenancy", "hard organisation scope", "server-derived, tested"),
+    ]
+    y = 1.82
+    for label, target, today in nfr_items:
+        text(slide, 8.62, y, 1.25, 0.2, label, size=6.3, bold=True, color=WHITE)
+        text(slide, 9.86, y, 1.5, 0.2, target, size=6.1, color=BODY_DARK)
+        text(slide, 11.4, y, 1.22, 0.2, today, size=5.8, color=DIM)
+        y += 0.45
+    text(slide, 8.62, 4.44, 3.95, 0.22, "Gap = the roadmap, not a hidden claim.", size=6.4, color=RGBColor(0xF0, 0xB4, 0x7A))
+
+    # rollout
+    phases = [
+        ("PILOT", "5,000 retailers\n1 distributor · 2 languages\n4 weeks · 100-call test"),
+        ("CLUSTER", "50,000 retailers\n10 distributors · 4 languages\nregional queues + provider mix"),
+        ("NATIONAL", "500k calls/day\nmulti-region · 11 languages\ncarrier + OMS contracts"),
+    ]
+    x = 0.62
+    for index, (title, body) in enumerate(phases):
+        card(slide, x, 5.02, 3.9, 0.86, fill=INK if index == 2 else CARD, border=INK if index == 2 else LINE)
+        text(slide, x + 0.16, 5.08, 3.55, 0.2, title, size=6.4, bold=True, color=AMBER if index < 2 else DIM)
+        text(slide, x + 0.16, 5.27, 3.6, 0.58, body, size=6.5, color=INK if index < 2 else WHITE, spacing=1.05)
+        x += 4.1
+
+    text(slide, 0.62, 5.98, 12.0, 0.2, "GATE EACH PHASE ON THE NFR: provider error budget · queue wait p95 · connect p95 · tool success · cost per confirmed order · DNC / complaints.", size=6.8, color=INK)
+    text(slide, 0.62, 6.28, 12.0, 0.2, "CONSIDER BEFORE NATIONAL: provider concurrency contracts · data residency · retention · consent evidence · DLQ operations · agreed RTO/RPO.", size=6.6, color=MUTED)
+    text(slide, 0.62, 6.58, 12.0, 0.24, "Ask: a telephony sandbox and provider rate/concurrency contracts to run the 100-call test.", size=7.4, color=AMBER)
+
     footer(slide, 3)
     notes(
         slide,
-        "Close with sequencing, not ambition. Phase 1 is a four-week pilot with one distributor, two languages and 5,000 retailers, A/B against the existing human calling baseline. Phase 2 is a cluster: 50,000 retailers, ten distributors, four languages, regional queues and a provider mix. Phase 3 is national: 500,000 calls a day, multi-region, eleven languages, carrier and OMS contracts.\n\n"
-        "Gates are pre-registered: connect, confirmation and AOV versus the human baseline; escalation and complaint rate; p95 latency, tool success, queue wait and DNC compliance. Cost per confirmed order is one gate metric, not the pitch. If a gate fails, fix the loop instead of adding capacity.\n\n"
-        "Concurrency and load balancing: one DID is not one call. Each leg gets its own runner, transcript and order context. The agent pool routes to the least-loaded active agent with a per-agent ceiling (default 10); organisation admission is atomic with a 429 when full. Today this is database-backed routing, not an external L7 balancer. At national scale it becomes provider-aware pools plus a durable queue; add an L7 only when evidence demands it.\n\n"
-        "Risks: carrier quality and caller ID; ASR accuracy across accents; hallucination; inventory freshness; consent/TRAI compliance; and the missing OMS contract. Each has an owner and a mitigation, and none is presented as solved.\n\n"
-        "The ask is concrete: a telephony sandbox, distributor data contracts, and business decisions on GST, live inventory and distributor identity. Not a national rollout commitment.",
+        "This slide closes the loop between design decisions and the scalability NFR. Each row is a decision that is correct today and has a named trigger for change. Do not present the right-hand column as built; it is the evolution path.\n\n"
+        "Modular monolith: one transaction is the reason the order loop is trustworthy. At scale, extract the voice runner and worker tiers first because they are already separate processes; leave order truth in one service until team ownership or load forces otherwise.\n\n"
+        "Outbox and retries: the outbox is the correct first queue because it removes the dual-write window without adding a broker. When event volume or lag makes database polling the constraint, split a queue per domain or move to a broker. PostgreSQL admission: the advisory lock is free and atomic in one database; multi-region requires a shared admission service. Least-loaded routing: a database count is enough for a pilot; at 5,000 concurrent calls, move to provider-aware pools and a queue. Single Postgres: replicas for context reads, partitions for calls/transcripts, then regional sharding only on evidence. Snapshot inventory: the honest boundary becomes a live feed with reservation once a contract exists. Single region: multi-AZ first, multi-region only for residency or latency.\n\n"
+        "The NFR table is the convergence point: throughput, concurrency, latency, consistency, availability and tenancy. The third column is today's evidence, including the gaps — no load test, no p95, single database. The gap is the roadmap, not a hidden claim.\n\n"
+        "Rollout: a 5,000-retailer pilot with a 100-call carrier test; 50,000 with regional queues and a provider mix; 500,000 with multi-region and carrier/OMS contracts. Gate each phase on provider error budget, queue-wait p95, connect p95, tool success, cost per confirmed order and DNC/complaint rate. Before national, settle provider concurrency contracts, data residency, retention, consent evidence, DLQ operations and RTO/RPO. The ask is a telephony sandbox and provider contracts to run the load test — not a national commitment.",
     )
 
     path = OUT / "MARICO_Scalability_Approach.pptx"

@@ -419,9 +419,15 @@ Limits: browser echo can falsely trigger barge-in (higher client threshold plus 
 
 ---
 
-## 9. Scalability assumptions and capacity maths
+## 9. Scalability: NFR, HLD, LLD and evolution
 
-### 9.1 Planning assumptions
+### 9.1 The NFR in one line
+
+> **500,000 retailer calls per day, ~5,000 concurrent at peak, p95 simple turn ≤ 1 s, strong consistency for orders, hard tenant isolation, no lost side effects, and an honest failure instead of a fake success.**
+
+Everything below exists to serve that NFR. Features that do not change scalability are deliberately out of scope here.
+
+### 9.2 Planning assumptions
 
 | Assumption | Value | Note |
 |---|---:|---|
@@ -430,7 +436,7 @@ Limits: browser echo can falsely trigger barge-in (higher client threshold plus 
 | Average call duration | 3 minutes | Includes conversation and wrap-up |
 | Peak factor | 2× average | Planning margin, not measured |
 
-### 9.2 Arithmetic
+### 9.3 Arithmetic
 
 ```text
 Call minutes per day      = 500,000 × 3        = 1,500,000 minutes
@@ -443,18 +449,64 @@ Little's Law sanity check: `13.9 starts/s × 180 s ≈ 2,500 concurrent`.
 
 This is **capacity planning, not measured system throughput**. No load test has been run.
 
-### 9.3 Reference architecture
+### 9.4 HLD: stateless tiers around one transactional core
 
-```text
-Campaign scheduler (quotas · windows · consent)
-  → sharded durable queue (region · distributor · language)
-  → stateless voice runners (Redis session ownership)
-  → provider concurrency pools (telephony · STT · LLM · TTS)
-  → deterministic domain APIs
-  → PostgreSQL (orders, audit) · Redis (ephemeral) · outbox
-```
+| Tier | Responsibility | Scale unit | Why it sits here |
+|---|---|---|---|
+| Channel | Browser audio today; PSTN DID adapters in code | Provider call legs | Channel changes without touching order rules |
+| Access | HTTPS/WSS, JWT + short-lived ticket, rate limit, tenant scope | Stateless replicas, any N | No session state; safe behind a load balancer |
+| Realtime voice | One runner per call: VAD, barge-in, TTS queue, transcript | Horizontal, per concurrent call | Voice load scales with calls, not with users |
+| Domain core | Modular monolith: identity, retailer, catalogue, inventory, orders, suppression, campaigns, calls, platform, audit | One service, then extract voice/worker tiers | Order truth, confirmation and audit stay in one transaction |
+| Data | PostgreSQL primary, read replicas, partitions; Redis; worker + outbox + DLQ | Vertical → replicas → partitions | Only tier that needs stateful capacity planning |
+| Providers | Twilio media/Calls, Sarvam STT/LLM/TTS, OMS (stub) | Contractual concurrency and rate limits | The real ceiling at 5 lakh/day |
 
-### 9.4 Controls
+Scale units:
+
+| Component | Scale mechanism | Current evidence |
+|---|---|---|
+| Access / API | Stateless replicas | Single process today |
+| Voice runner | One per call; horizontal | One runner per session |
+| Worker | Per job; horizontal | Separate worker entrypoint |
+| PostgreSQL | Primary → read replicas → partitions | Single instance |
+| Redis | HA; session registry at scale | Rate-limit counters today |
+| Providers | Concurrency contracts | Not load-tested |
+
+### 9.5 LLD: the mechanisms that make the HLD hold
+
+**Call admission (synchronous, before side effects):**
+
+1. Verify the webhook signature and deduplicate by provider `CallSid`.
+2. Resolve the DID globally on `(provider, phone_e164)`.
+3. Check DNC, consent and quiet hours.
+4. Take an atomic admission decision: PostgreSQL advisory lock per organisation, one active call per retailer, organisation cap.
+5. Insert the session and mint a signed media token.
+6. Return TwiML or accept the WebSocket.
+
+Failure returns `409` or `429` before a partial session exists.
+
+**Session and turn loop:**
+
+- One DID is a route, not a session. Each leg gets its own runner, transcript, order context and TTS queue.
+- State machine: `listening → thinking → speaking → listening`; `human` on takeover.
+- Speech during playback sets `cancel_speaking`, sends `stop_audio`, closes the TTS socket, flushes the browser queue and discards late chunks. The new utterance becomes the next turn.
+- Typed input uses the same path.
+- Tools are typed and validated server-side; the model cannot mutate price, stock or confirmation.
+
+**Write path and replay safety:**
+
+| Concern | Mechanism |
+|---|---|
+| Atomic order state | Order, items, audit and outbox in one transaction |
+| Duplicate webhook | Unique `provider_call_sid`; reuse the existing session |
+| Duplicate DID | Globally unique `(provider, phone)` |
+| Duplicate line | Unique `(order_id, product_pack_id)` |
+| Lost side effect | Outbox written with the mutation; worker claims with `FOR UPDATE SKIP LOCKED` |
+| Stuck delivery | Attempts, bounded backoff, terminal failure, stale-claim reclaim |
+| Stale confirmation | Canonical summary hash mismatch returns `409 order_changed_requires_readback` |
+| Replay | Already-confirmed order returned without a second outbox event |
+| Growth | Partition candidates: calls `(org, started_at)`, transcripts `(session)`, outbox `(status, available_at)` |
+
+### 9.6 Controls
 
 - Per-tenant, per-agent and per-provider quotas; reject with 429 before overload.
 - Backpressure and bounded buffers; circuit breakers; health-based routing.
@@ -462,11 +514,11 @@ Campaign scheduler (quotas · windows · consent)
 - Queue wait, p95 connect, tool success and cost per confirmed order as SLOs.
 - Partition calls/transcripts; read replicas for context; immutable snapshots.
 
-### 9.5 What is binding
+### 9.7 What is binding
 
 At 5 lakh calls/day the binding constraints are **provider concurrency and cost per minute**, not the database alone. Telephony and voice vendors sell concurrency in contracts; a plan that ignores that is not a plan.
 
-### 9.6 Current prototype versus target
+### 9.8 Current prototype versus target
 
 | Dimension | Today | Target (proposed) |
 |---|---|---|
@@ -478,7 +530,19 @@ At 5 lakh calls/day the binding constraints are **provider concurrency and cost 
 | Load evidence | None | 100-call carrier test, then staged ramp |
 | Languages | 11 configured, 4 live-exercised | Per-language QA and certification |
 
----
+### 9.9 NFR convergence
+
+| NFR | Target | Today | Gap / trigger |
+|---|---|---|---|
+| Throughput | 500k/day; 13.9 starts/s | 100-call admission cap; no load test | Sharded queue + provider pools; run 100-call test |
+| Concurrency | 5,000 peak | 2,500 modelled; not measured | Stateless runners + provider concurrency contracts |
+| Latency | p95 simple ≤ 1 s | 0.56–0.97 s simple, local; no p95 | Streaming STT, p95 SLOs, shorter read-backs |
+| Consistency | Strong for orders | Single transaction + summary hash | Revision ledger if OMS policy requires |
+| Availability | Fail visible; no lost effects | Fallbacks + outbox; single DB | Multi-AZ, DLQ, circuit breakers, RTO/RPO |
+| Tenancy | Hard organisation scope | Server-derived and tested | Shared-nothing partitioning only if required |
+| Cost | Cost per confirmed order as a guard | Not measured | Provider mix, model routing, short turns |
+
+The gap column is the roadmap. None of it is claimed as built.
 
 ## 10. LLM evaluation results and limitations
 

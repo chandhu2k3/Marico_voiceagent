@@ -1,19 +1,25 @@
-# Submission Notes and Presenter Script
+# Submission Notes, Presenter Script and Q&A
 
-## Files to upload
+**Deck version:** 2026-12-10 (final submission build)
+**Companion document:** `docs/presentation/TPM_Architecture_Decision_Review.md`
+
+---
+
+## 1. Files to submit
 
 | Deliverable | File | Slides |
-|---|---|---|
+|---|---|---:|
 | Solution presentation | `docs/presentation/MARICO_Solution_Presentation.pdf` | 5 |
 | Solution presentation (editable) | `docs/presentation/MARICO_Solution_Presentation.pptx` | 5 |
 | Scalability approach | `docs/presentation/MARICO_Scalability_Approach.pdf` | 3 |
 | Scalability approach (editable) | `docs/presentation/MARICO_Scalability_Approach.pptx` | 3 |
+| Supporting review | `docs/presentation/TPM_Architecture_Decision_Review.md` | — |
 
-Upload the PDFs (or PPTX) to a Drive folder, set sharing to “Anyone with the link can view”, then paste the two links into the form. Use the GitHub repository URL for the third field.
+Upload the PDFs to Drive with “Anyone with the link can view”, or use the public repository links below. Paste the two deck links and the repository link into the form.
 
-## Ready-to-paste links (public repository, no upload needed)
+## 2. Ready-to-paste links
 
-The repository is public, so these work as submission links today:
+The repository is public, so these resolve today:
 
 - Solution presentation (5 slides):
   `https://github.com/chandhu2k3/Marico_voiceagent/blob/main/docs/presentation/MARICO_Solution_Presentation.pdf`
@@ -21,93 +27,149 @@ The repository is public, so these work as submission links today:
   `https://github.com/chandhu2k3/Marico_voiceagent/blob/main/docs/presentation/MARICO_Scalability_Approach.pdf`
 - GitHub repository:
   `https://github.com/chandhu2k3/Marico_voiceagent`
+- Supporting TPM review:
+  `https://github.com/chandhu2k3/Marico_voiceagent/blob/main/docs/presentation/TPM_Architecture_Decision_Review.md`
 
-Preferred: upload the two PDFs to Drive so a reviewer sees a file preview without leaving the form; the repository links above are the fallback if Drive is not available before the deadline.
+Drive is preferred for reviewer experience; the repository links are the fallback and already work.
 
-## GitHub repository
+## 3. Five-minute solution narrative
 
-The repository already has an `origin` remote:
+**0:00 — Slide 1: problem and proposition.**
+“General Trade runs on repeated conversations, and human capacity caps coverage, language range and personalisation consistency. We did not build an IVR. We built an AI seller that takes one call from language choice to a structured, confirmed order — and keeps every commercial decision deterministic.”
+Point at the evidence strip: 94 tests, 6/6 live evals, 54 golden cases, 11 voices. Say the boundary in the same breath: browser voice, synthetic data, dated inventory, no live OMS.
 
-```text
-https://github.com/chandhu2k3/Marico_voiceagent.git
-```
+**0:50 — Slide 2: architecture and order flow.**
+“Left to right: browser or Twilio media enters a gateway that owns VAD, barge-in and framing. Sarvam does STT, chat and streaming TTS. The black core owns retailer identity, pack identity, snapshot stock, order state, confirmation and DNC.”
+Then walk the right column: language → identity → discovery → pack + stock → draft → read-back → hash-bound confirmation → audit + outbox. Stop at step 8: “OMS handoff is blocked on a contract; we do not simulate success.”
+Close the slide with the sentence on the black bar: “The LLM interprets and selects tools. It cannot set price, pack, stock, totals, confirmation or suppression.”
 
-Before pushing, confirm no secrets are tracked:
+**1:50 — Slide 3: stack and decisions.**
+“Small surface area, explicit contracts.” Name the stack in one line, then use the table as decisions, not logos:
+- monolith for transactional truth, extract runners later;
+- adapters so Twilio/Sarvam/OMS can change without touching rules;
+- deterministic backend vs LLM autonomy;
+- PostgreSQL for ACID orders, async only for notifications;
+- hash-bound confirmation, with the revision ledger still design;
+- outbox + idempotency so retries do not duplicate or lose side effects.
+End on the “not invented” strip: GST, live stock, distributor names, dialable numbers, OMS contract.
 
-```powershell
-git status --short
-git check-ignore -v .env backend/.env frontend/.env.local
-```
+**3:00 — Slide 4: priorities, NFRs, reliability.**
+“P0 is the truth loop. P1 is what an operator needs to run a pilot. Everything else needs a contract, a policy or a carrier.”
+Use the NFR table for evidence discipline: latency is 0.56–0.97 s on simple turns and 1.7–3.0 s on order/confirmation, locally measured; consistency is strong for orders; failures are explicit; security is tenant-scoped and audited; scale is guarded but not load-tested.
+Read two trade-offs aloud: correctness over fluency; explicit failure over fake success.
 
-Then commit and push:
+**4:10 — Slide 5: impact and roadmap.**
+“We do not claim uplift. We built the measurement system.” Walk the funnel, the unit-economics formula, the four-week pilot and the pre-registered gates. Then the roadmap: live DID + streaming STT + OMS contract next; multi-AZ, failover, load test and SSO before production.
+Close on the ask: “A telephony sandbox and the data contracts — not a national rollout on day one.”
 
-```powershell
-git add -A
-git commit -m "MARICO AI telecalling prototype: voice agent, telephony, operations console, tests and submission decks"
-git push origin main
-```
+## 4. Three-minute scalability narrative
 
-The repository must contain the working prototype, tests, migrations, docs and the two decks. Do **not** commit `.env`, API keys or Twilio tokens.
+**Slide 1 — capacity.**
+“500,000 calls at 3 minutes is 1.5 million call-minutes. Over a 10-hour window that is 2,500 concurrent on average, 5,000 at 2× peak, 13.9 call starts per second. This is arithmetic, not measured throughput.”
+Then the flow: scheduler → sharded queue → stateless runners → provider pools → domain APIs. Controls: quotas, backpressure, circuit breakers, jittered retries, DLQ, idempotent attempts, queue-wait and p95 SLOs.
+“The binding constraint is provider concurrency and cost per minute, not the database alone.”
 
-## Five-minute narrative
+**Slide 2 — edges.**
+“One conversation core, many local adapters.” Regions and data residency; language packs and per-accent ASR measurement; distributor adapters with snapshot freshness and idempotent order IDs; provider failure with circuit breakers, alternate providers, DLQ and callback recovery.
+Say clearly: “Today is one region, one database, one provider path, no load test. Everything on the target side is proposed.”
 
-**0:00 — Thesis.** “This is an AI telecaller that can close an order, not just talk. The hard part is not the demo; it is making price, pack, stock, confirmation and DNC deterministic and auditable.”
+**Slide 3 — rollout and economics.**
+Pilot 5,000 / cluster 50,000 / national 500,000, with gates between phases: connect, confirmation, AOV, assortment, cost per confirmed order, complaints, DNC, p95.
+Unit economics: telephony + STT + LLM + TTS + infrastructure + human exception, divided by confirmed orders. Levers: short turns, streaming, caching, model routing, provider mix, human-exception design.
+Risks and mitigations, then the ask.
 
-**0:30 — Architecture (slide 2).** Walk left to right: browser/Twilio → voice gateway → Sarvam runtime → deterministic domain → Postgres. Point at the black core: “The LLM interprets; the backend decides.” Mention ports and adapters, outbox/idempotency, and the honest PSTN boundary.
+## 5. Live demo, if asked
 
-**1:30 — Stack and integrations (slide 3).** “Small surface area, explicit contracts.” Sarvam, FastAPI/Next.js, Postgres/Redis, Prometheus. Name the integrations: retailer, pack, history, snapshot stock, order, OMS adapter, DNC, callbacks, DID registry. Say what we deliberately did not invent.
+1. Open the console and select **R002** (Modern Kirana Store).
+2. Start a browser voice session. The UI states it is not a PSTN call.
+3. Answer the language question; confirm the store identity.
+4. Ask for Parachute 500 ml × 12 packs. Show stock, draft line and the snapshot warning.
+5. Ask for Saffola Gold 5 L × 2. Show the second line and the authoritative read-back.
+6. Confirm explicitly. Show the confirmed order, audit event and notification.
+7. Optional surprise paths:
+   - “10 box bhej do” → agent asks for sellable packs; no line created.
+   - “Mera pichhla order galat aaya tha” → complaint recorded, escalation.
+   - “Mujhe dobara call mat karna” → DNC suppression and call end.
+8. Show the DNC retailer R001 blocked at session start.
+9. If the microphone fails, use typed input — same pipeline, same tools, same evidence.
+10. Optional: run `telephony_smoke.py` for the inbound media bridge, and `inbound_concurrency.py --calls 5 --cleanup` for admission.
 
-**2:30 — Priorities and tradeoffs (slide 4).** P0 truth loop; P1 pilot operations; deferred data/contracts. Call out the tradeoffs: deterministic vs LLM autonomy, streaming vs REST, browser vs PSTN, snapshot vs live, monolith vs services, consent vs conversion.
+## 6. Numbers you may use
 
-**3:30 — Business impact (slide 5).** “Measure the funnel, not the demo.” Coverage, connect, conversation, draft, confirmed, repeat. Show the unit-economics formula, the 4-week pilot, the gates, and the “no invented percentages” rule.
+| Claim | Value | Qualification |
+|---|---:|---|
+| Backend tests | 94 pass | Re-run 2026-12-10 |
+| Live LLM evals | 6/6 | Small behavioural set |
+| Golden cases | 54 | 24 automated, 4 partial, 26 manual |
+| Voices configured | 11 | Bulbul v3 |
+| Voices live-exercised | 4 | Hindi, English mixed, Telugu switch, Gujarati greeting/identity |
+| Simple turn latency | 0.56–0.97 s | Local, end of speech to first audio |
+| Order line latency | 1.9–2.6 s | Local observation |
+| Confirmation latency | 1.7–3.0 s | Local observation |
+| TTS first chunk | 0.24–0.26 s | Local observation |
+| Snapshot date | 2026-11-20 | Not live stock |
+| Capacity maths | 2,500 avg / 5,000 peak / 13.9 per second | Planning assumptions |
+| Org admission cap | 100 | Guard, not a load-tested guarantee |
 
-**4:15 — Scalability (3 slides).** “5 lakh calls/day is a queueing and provider-capacity problem.” 500k calls, 10-hour window, 3-minute average = 2,500 concurrent average, 5,000 peak. Then language/distributor edges and the phased rollout.
+**Never say:** “all 54 golden cases are live LLM evals”; “streaming STT is implemented”; “orders have immutable revisions”; “live OMS”; “live inventory”; “production-ready”; any percentage uplift or cost saving.
 
-**5:00 — Ask.** “A telephony sandbox, distributor data contracts, and decisions on GST, live inventory and distributor identity.”
-
-## Q&A answers
+## 7. Q&A
 
 **Is this a real phone call?**
-“Browser voice today. The Twilio inbound bridge, media adapter and outbound Calls adapter are implemented and locally smoke-tested; a live carrier account/DID is not configured. Twilio’s trial blocks the `<Stream>` verb, so the live carrier test needs an upgraded account. We do not claim a PSTN call we have not made.”
+No. The demonstrated channel is a browser audio session with real Sarvam STT, LLM and TTS. Twilio inbound and outbound adapters are implemented and locally smoke-tested; no carrier account, DID or public tunnel exists here. Trial accounts strip `<Stream>`, so a live test needs a paid account. We do not claim a call we have not made.
 
 **Why a monolith?**
-“Transactional order truth and delivery speed. The voice runner is isolated behind a provider adapter; we extract it when concurrency demands it. We did not start with microservices we could not operate.”
+Transactional order truth and delivery speed. The voice runner and worker are separate processes; we extract services when load or ownership demands it. We did not start with microservices we could not operate.
 
-**How do you stop hallucination?**
-“The LLM cannot set price, pack identity, stock, totals, confirmation or DNC. Those are backend tools. Confirmation binds to a summary hash; every critical action is audited. A stale read-back is rejected.”
+**How do you prevent hallucination?**
+The LLM cannot set price, pack identity, stock, totals, confirmation or DNC. It requests typed tools; the backend validates. Confirmation binds to a canonical summary hash, a stale read-back is rejected, and critical actions are audited.
+
+**Is the order revisioned?**
+Hash-bound confirmation is implemented. The immutable revision ledger and transcript-turn binding are accepted design (ADR 0003), not current schema. I will not overclaim them. Today's guarantee: confirmation must match the latest summary hash; replay returns the same confirmed order without a duplicate event.
 
 **How do you reach 5 lakh/day?**
-“Math first: 2,500 concurrent average, 5,000 peak at 3 minutes. Then a campaign scheduler, sharded queue, stateless runners with Redis session ownership, provider pools, backpressure, partitioned data and per-tenant quotas. The constraint is provider concurrency and cost/minute, not the database alone.”
+2,500 concurrent average, 5,000 peak, 13.9 starts per second. A campaign scheduler, sharded durable queue, stateless runners with session ownership, provider pools, backpressure, DLQ, partitions and per-tenant quotas. The binding constraint is provider concurrency and cost per minute.
 
-**What about cost?**
-“Cost per confirmed order = telephony minutes + STT minutes + LLM tokens + TTS characters + infra + human exception. We model it; we do not quote a saving before the pilot. Short turns, streaming, caching, model routing and provider mix are the levers.”
+**What does it cost?**
+We model cost per confirmed order: telephony + STT + LLM + TTS + infrastructure + human exception, divided by confirmed orders. No saving is quoted before the pilot, because vendor rates and the human baseline are not contracted yet.
 
 **What about languages?**
-“11 Bulbul voices configured; Hindi, English, Gujarati and Telugu live-verified. The agent asks the language first, switches explicitly, and stays stable after confirmation. Seven voices remain to be live-verified; we do not promise an untested voice.”
+Eleven voices configured; four live-exercised. The agent asks language first, switches explicitly, and stays stable after confirmation. Seven voices still need microphone verification; we do not promise them.
 
-**What is missing?**
-“Live carrier/DID, unattended outbound auto-dial, streaming STT, OMS contract, GST policy, live inventory, distributor legal names, SIP warm transfer and a 100-call carrier load test. They are listed as deferred, not hidden.”
+**What happens when a provider fails?**
+TTS→REST, mic→typed, empty STT→listen, provider error→honest message plus callback/escalation, DNC fails closed, outbox retries and reclaims. No tested alternate-provider failover or multi-region availability yet.
 
-**Did you invent the business impact?**
-“No. We built the measurement system and the pilot design. Improvement percentages wait for measured results.”
+**Is stock live?**
+No. It is the 2026-11-20 snapshot, labelled. We validate against the mapped distributor line and reject oversell. Live stock and reservation need a distributor contract and freshness SLA.
 
-## Live demo, if asked
+**Why no GST?**
+No authoritative rate or inclusive/exclusive basis. Orders carry `tax_status="unresolved"` and no tax amount. We will not invent a commercial fact.
 
-1. Open the live console and select **R002**.
-2. Start a voice call. The greeting asks language; answer “Hindi”; confirm the store; show the open discovery question.
-3. Ask for Parachute 500 ml × 12; show stock, draft line and read-back. Do not confirm yet: show the draft in the orders view.
-4. Confirm; show the order status, audit and notification.
-5. Run `telephony_smoke.py` to show the inbound media bridge without a carrier.
-6. Run `inbound_concurrency.py --calls 5 --cleanup` to show admission and session creation.
-7. Show the queue categories: callable/DNC/provisional, campaigns, callbacks, drafts/confirmed.
+**How do you prove business impact?**
+We do not assert it. The prototype emits the funnel events and cost inputs. The pilot is a four-week A/B against human calling with pre-registered gates. Any uplift is a hypothesis until measured.
 
-## Submission checklist
+**What is missing before production?**
+Live carrier/DID and consent policy, streaming STT, OMS contract, GST and inventory decisions, distributor registry, immutable revision ledger, SIP transfer, external notifications, multi-AZ/HA, SSO/KMS, retention policy, and a real load test.
 
-- [ ] Two PDFs uploaded to Drive, sharing on.
-- [ ] Form links pasted for scalability and solution.
-- [x] GitHub repo pushed and public — `88a2ec7` on `main`, verified against `origin`.
-- [ ] Two PDFs uploaded to Drive, or repository links used instead.
+**What would you do in 30 days?**
+Run the pilot loop with one distributor and two languages; connect one live DID with consent and quiet hours; measure p95 and cost per confirmed order; sign the OMS and inventory contracts; decide GST and distributor identity.
+
+## 8. Delivery checklist
+
+- [ ] Solution PDF/PPTX uploaded or linked (5 slides).
+- [ ] Scalability PDF/PPTX uploaded or linked (3 slides).
+- [ ] GitHub repository link pasted and public.
 - [ ] `.env` and secrets not committed.
-- [ ] `pytest -q` 94 passed, frontend build passed.
-- [ ] Deck opens in PowerPoint/PDF without overflow.
-- [ ] Speaker notes are in the PPTX.
+- [ ] `pytest -q` → 94 passed.
+- [ ] Both PDFs open without overflow; notes present in PPTX.
+- [ ] Supporting TPM review linked (optional but recommended).
+- [ ] Say the boundaries out loud: browser, synthetic data, dated snapshot, no GST, no live OMS, no PSTN claim.
+
+## 9. Regenerating the decks
+
+```powershell
+cd C:\Users\bunny\DEV\resume_projects\Marico_voiceagent
+backend\.venv\Scripts\python.exe docs\presentation\build_submission_decks.py
+```
+
+Then export both PPTX files to PDF with PowerPoint (File → Export → PDF), or run the COM export used during the build. Preview images regenerate from the PDFs into `docs/presentation/preview/`.

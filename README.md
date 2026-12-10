@@ -304,7 +304,8 @@ The golden edge-case set is `docs/testing/golden-set.json` (54 cases). Its struc
 - `docs/presentation/marico-demo.md` — presentation outline and live demo script.
 - `docs/presentation/MARICO_Solution_Presentation.pdf` — 5-slide submission deck (PPTX alongside).
 - `docs/presentation/MARICO_Scalability_Approach.pdf` — 3-slide scalability deck (PPTX alongside).
-- `docs/presentation/submission-notes.md` — upload links, GitHub steps, 5-minute narrative and Q&A.
+- `docs/presentation/submission-notes.md` - upload links, GitHub steps, 5-minute narrative and Q&A.
+- `docs/presentation/TPM_Architecture_Decision_Review.md` - decision register, NFR matrix, capacity maths, eval limits and panel Q&A.
 - `docs/decisions/decision-log.md` — approved decisions.
 
 ## Known limitations

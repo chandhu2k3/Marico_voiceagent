@@ -270,6 +270,24 @@ Each decision is recorded as context → choice → alternatives → why → ben
 | **Revisit when** | Consent/quiet-hour/frequency policy is approved and a live carrier is onboarded. |
 | **Status** | **Implemented for DNC and consent-gated operator outbound.** Unattended auto-dial is **not** enabled. |
 
+### J. Design patterns applied (and not applied)
+
+| Pattern | Where it is used | Why it earns its place | Limit / what is not claimed |
+|---|---|---|---|
+| Modular monolith / bounded modules | `backend/app/modules/*` | One transaction for order truth; clear ownership; later extraction | Boundaries enforced by code review, not the database |
+| Ports & adapters | Twilio media/outbound, Sarvam STT/chat/TTS, settings-based selection | Swap vendors without touching domain rules | No formal interface per provider; OMS is a stub, not an adapter |
+| Repository + service layer | models / schemas / service per module | Testable domain logic, typed I/O | Some services are very large; no generic repository abstraction |
+| Explicit state machine | call session and order status transitions | Legal transitions, replay safety | Code-level states, not a formal FSM library |
+| Transactional outbox | `platform/outbox.py` | No dual write; side effects survive commit | Polling and retry operations; broker is future work |
+| Idempotency key | `platform/idempotency.py` | Replay, conflict and in-progress are distinct | Currently wired to admin user creation; order confirmation uses its own path |
+| Evidence-bound confirmation | canonical summary hash on orders | Proves what was approved; rejects stale read-back | No immutable revision ledger or transcript-turn FK yet |
+| Dependency injection | FastAPI `Depends` | Auth, tenant scope, sessions are composable and testable | — |
+| Pessimistic locking / `SKIP LOCKED` | admission advisory lock, callback scheduler, outbox | Safe concurrency without extra infrastructure | Database-local; multi-region needs shared admission |
+| Circuit breaker / bulkhead | **Not implemented** | Would isolate provider failure | Proposed production control |
+| CQRS / read models | **Not implemented** | Would isolate read load | Read replicas are the first step |
+
+The deck lists only the patterns that exist. Circuit breaker, CQRS and multi-region admission are presented as evolution, not as current architecture.
+
 ---
 
 ## 6. Consistency and transaction model

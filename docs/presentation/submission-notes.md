@@ -34,34 +34,28 @@ Drive is preferred for reviewer experience; the repository links are the fallbac
 
 ## 3. Five-minute solution narrative
 
-**0:00 — Slide 1: problem and proposition.**
+**0:00 — Slide 1: business problem and product.**
 “General Trade runs on repeated conversations, and human capacity caps coverage, language range and personalisation consistency. We did not build an IVR. We built an AI seller that takes one call from language choice to a structured, confirmed order — and keeps every commercial decision deterministic.”
-Point at the evidence strip: 94 tests, 6/6 live evals, 54 golden cases, 11 voices. Say the boundary in the same breath: browser voice, synthetic data, dated inventory, no live OMS.
+Name the users: retailer, telecaller, distributor, sales manager. Point at the evidence strip: 94 tests, 6/6 live evals, 54 golden cases, 11 voices. Say the boundaries in the same breath: browser voice, synthetic data, dated inventory, no live OMS. Frame impact as a hypothesis, not a number.
 
-**0:50 — Slide 2: architecture and order flow.**
-“Left to right: browser or Twilio media enters a gateway that owns VAD, barge-in and framing. Sarvam does STT, chat and streaming TTS. The black core owns retailer identity, pack identity, snapshot stock, order state, confirmation and DNC.”
-Then walk the right column: language → identity → discovery → pack + stock → draft → read-back → hash-bound confirmation → audit + outbox. Stop at step 8: “OMS handoff is blocked on a contract; we do not simulate success.”
-Close the slide with the sentence on the black bar: “The LLM interprets and selects tools. It cannot set price, pack, stock, totals, confirmation or suppression.”
+**0:45 — Slide 2: product journey and FRs.**
+Walk the seven stages: language → identity → discovery → recommend → order → confirm → record. For each, say what the retailer experiences and what the system enforces.
+Then use the priority cards: P0 is the truth loop; P1 is pilot operations; deferred items need a contract, policy or carrier. End on the business-rule bar: sellable packs, billing price, no GST invention, DNC wins, consent before cross-sell, no OMS claim.
 
-**1:50 — Slide 3: stack and decisions.**
-“Small surface area, explicit contracts.” Name the stack in one line, then use the table as decisions, not logos:
-- monolith for transactional truth, extract runners later;
-- adapters so Twilio/Sarvam/OMS can change without touching rules;
-- deterministic backend vs LLM autonomy;
-- PostgreSQL for ACID orders, async only for notifications;
-- hash-bound confirmation, with the revision ledger still design;
-- outbox + idempotency so retries do not duplicate or lose side effects.
-End on the “not invented” strip: GST, live stock, distributor names, dialable numbers, OMS contract.
+**1:40 — Slide 3: HLD, patterns and decisions.**
+“Deterministic core, provider adapters, one transactional truth.” Walk the tiers: channel → stateless access → one runner per call → domain core → data tier → provider pools.
+Name the patterns that exist: modular monolith, ports and adapters, repository/service layer, explicit state machine, transactional outbox, idempotency key, replay-safe confirmation.
+Then the decision table as trade-offs, not slogans: monolith for one transaction; adapters for vendor flexibility; deterministic backend over LLM autonomy; PostgreSQL for ACID; outbox for no lost effects. Say what each costs.
 
-**3:00 — Slide 4: priorities, NFRs, reliability.**
-“P0 is the truth loop. P1 is what an operator needs to run a pilot. Everything else needs a contract, a policy or a carrier.”
-Use the NFR table for evidence discipline: latency is 0.56–0.97 s on simple turns and 1.7–3.0 s on order/confirmation, locally measured; consistency is strong for orders; failures are explicit; security is tenant-scoped and audited; scale is guarded but not load-tested.
-Read two trade-offs aloud: correctness over fluency; explicit failure over fake success.
+**3:00 — Slide 4: LLD, NFRs and challenges.**
+“The design is only credible if the write path holds.” Admission: dedupe CallSid, global DID, DNC/consent, advisory lock, one active call per retailer, org cap. Turn: VAD → STT → LLM/tools → validation → TTS, with barge-in. Commit: order + items + audit + outbox in one transaction. Confirm: summary hash, stale read-back 409, replay safe.
+Then the NFR table with the honest limit next to each achievement: 0.56–0.97 s simple, 1.7–3.0 s order/confirmation, strong order consistency, fallbacks, tenant-scoped security, Prometheus metrics, guarded scale.
+Finish with the challenges and the trade-offs: correctness over fluency; explicit failure over fake success.
 
-**4:10 — Slide 5: benefits, pilot and roadmap.**
-“Four things make this different from a scripted dialer.” Concurrency: calls run in parallel, one active call per retailer, different retailers independent. Load balancing: least-loaded active agent, per-agent ceiling, a full pool returns busy plus callback. Interruption: speech stops audio, flushes the queue, and the agent answers only the new turn. Order truth: price, pack, stock, confirmation and DNC are backend decisions.
-Then the proof strip and the pilot: we still measure the funnel and pre-register gates, but we do not put a cost formula on the slide and we do not claim uplift.
-Close on the roadmap and the ask: “A telephony sandbox and the data contracts — not a national rollout on day one.”
+**4:15 — Slide 5: impact, pilot and roadmap.**
+The funnel is the measurement model. The five hypotheses — coverage, consistency, replenishment, visibility, cost — are hypotheses until the pilot. Pilot: one distributor, two languages, 5,000 retailers, four weeks, A/B against human calling, pre-registered gates.
+Roadmap: now browser voice and order loop; next 90 days live DID, streaming STT, OMS contract, GST/inventory decisions; before production multi-AZ, failover, load test, SSO/KMS, retention.
+Close on the ask: “A telephony sandbox and the data contracts — not a national rollout on day one.”
 
 ## 4. Three-minute scalability narrative
 

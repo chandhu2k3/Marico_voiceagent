@@ -58,15 +58,18 @@ DISCOVERY_PROMPTS = {
     ),
     "gu-IN": ("હા, તમારી ઓળખ કન્ફર્મ થઈ ગઈ છે. આ મહિને કયા પ્રોડક્ટનો સ્ટોક ઓછો છે અથવા શું જોઈએ છે?"),
     "te-IN": ("అవును, మీ గుర్తింపు నిర్ధారించబడింది. ఈ నెలలో ఏ ప్రొడక్ట్స్ స్టాక్ తక్కువగా ఉన్నాయి లేదా ఏమి కావాలి?"),
+    "bn-IN": ("ধন্যবাদ, আপনার পরিচয় নিশ্চিত হয়েছে। এই মাসে আপনার দোকানে কোন পণ্যের স্টক কম, বা কী দরকার?"),
+    "ta-IN": ("நன்றி, உங்கள் அடையாளம் உறுதிசெய்யப்பட்டது. இந்த மாதம் எந்தப் பொருட்களின் இருப்பு குறைவாக உள்ளது, அல்லது என்ன தேவை?"),
+    "mr-IN": ("धन्यवाद, तुमची ओळख पुष्टी झाली. या महिन्यात कोणत्या उत्पादनांचा साठा कमी आहे, किंवा तुम्हाला काय हवे आहे?"),
+    "kn-IN": ("ಧನ್ಯವಾದ, ನಿಮ್ಮ ಗುರುತು ದೃಢೀಕರಿಸಲಾಗಿದೆ. ಈ ತಿಂಗಳು ಯಾವ ಉತ್ಪನ್ನಗಳ ಸ್ಟಾಕ್ ಕಡಿಮೆ ಇದೆ, ಅಥವಾ ನಿಮಗೆ ಏನು ಬೇಕು?"),
+    "ml-IN": ("നന്ദി, നിങ്ങളുടെ ഐഡന്റിറ്റി സ്ഥിരീകരിച്ചു. ഈ മാസം ഏത് ഉൽപ്പന്നങ്ങളുടെ സ്റ്റോക്ക് കുറവാണ്, അല്ലെങ്കിൽ എന്താണ് വേണ്ടത്?"),
+    "od-IN": ("ଧନ୍ୟବାଦ, ଆପଣଙ୍କ ପରିଚୟ ନିଶ୍ଚିତ ହୋଇଛି। ଏହି ମାସରେ କେଉଁ ଉତ୍ପାଦର ଷ୍ଟକ୍ କମ୍ ଅଛି, କିମ୍ବା ଆପଣଙ୍କୁ କଣ ଦରକାର?"),
+    "pa-IN": ("ਧੰਨਵਾਦ, ਤੁਹਾਡੀ ਪਛਾਣ ਪੁਸ਼ਟੀ ਹੋ ਗਈ ਹੈ। ਇਸ ਮਹੀਨੇ ਕਿਹੜੇ ਉਤਪਾਦਾਂ ਦਾ ਸਟਾਕ ਘੱਟ ਹੈ, ਜਾਂ ਤੁਹਾਨੂੰ ਕੀ ਚਾਹੀਦਾ ਹੈ?"),
 }
 
 
-def discovery_prompt(language_code: str) -> str:
-    return DISCOVERY_PROMPTS.get(
-        language_code,
-        "Thank you, your identity is confirmed. Which products are running low, or what "
-        "do you need this month?",
-    )
+def discovery_prompt(language_code: str) -> str | None:
+    return DISCOVERY_PROMPTS.get(language_code)
 
 
 # Bulbul v3 speaks these 11 languages. Saaras v4 can transcribe more, but the
@@ -111,34 +114,79 @@ LANGUAGE_ALIASES: dict[str, str] = {
 }
 
 
+LANGUAGE_SCRIPT_CODES = {
+    "hi-IN": "hi-IN",
+    "en-IN": None,
+    "ta-IN": "ta-IN",
+    "te-IN": "te-IN",
+    "gu-IN": "gu-IN",
+    "mr-IN": "hi-IN",  # Devanagari; Marathi and Hindi share the script
+    "kn-IN": "kn-IN",
+    "ml-IN": "ml-IN",
+    "bn-IN": "bn-IN",
+    "od-IN": "od-IN",
+    "pa-IN": "pa-IN",
+}
+
+# Ranges ordered for deterministic tie-breaking. Danda/double-danda
+# (U+0964/U+0965) are shared punctuation and must not make Bengali, Gujarati,
+# Tamil or Telugu text look like Devanagari.
+SCRIPT_CODE_RANGES = (
+    ("hi-IN", 0x0900, 0x097F),
+    ("bn-IN", 0x0980, 0x09FF),
+    ("pa-IN", 0x0A00, 0x0A7F),
+    ("gu-IN", 0x0A80, 0x0AFF),
+    ("od-IN", 0x0B00, 0x0B7F),
+    ("ta-IN", 0x0B80, 0x0BFF),
+    ("te-IN", 0x0C00, 0x0C7F),
+    ("kn-IN", 0x0C80, 0x0CFF),
+    ("ml-IN", 0x0D00, 0x0D7F),
+)
+
+
 def detect_script_language(text: str) -> str | None:
-    if re.search(r"[\u0900-\u097F]", text):
-        return "hi-IN"
-    if re.search(r"[\u0980-\u09FF]", text):
-        return "bn-IN"
-    if re.search(r"[\u0A80-\u0AFF]", text):
-        return "gu-IN"
-    if re.search(r"[\u0B80-\u0BFF]", text):
-        return "ta-IN"
-    if re.search(r"[\u0C00-\u0C7F]", text):
-        return "te-IN"
-    if re.search(r"[\u0C80-\u0CFF]", text):
-        return "kn-IN"
-    if re.search(r"[\u0D00-\u0D7F]", text):
-        return "ml-IN"
-    if re.search(r"[\u0B00-\u0B7F]", text):
-        return "od-IN"
-    if re.search(r"[\u0A00-\u0A7F]", text):
-        return "pa-IN"
-    return None
+    """Return the dominant Indic script as a language code.
+
+    Counting characters per block is safer than first-match regex: most Indic
+    languages use the Devanagari danda (U+0964) as a full stop, so a first-match
+    check misclassified Bengali, Gujarati, Tamil and Telugu as Hindi.
+    """
+
+    counts: dict[str, int] = {code: 0 for code, _, _ in SCRIPT_CODE_RANGES}
+    for character in text:
+        codepoint = ord(character)
+        if codepoint in (0x0964, 0x0965):
+            continue
+        for code, low, high in SCRIPT_CODE_RANGES:
+            if low <= codepoint <= high:
+                counts[code] += 1
+                break
+
+    best_code: str | None = None
+    best_count = 0
+    for code, _, _ in SCRIPT_CODE_RANGES:
+        if counts[code] > best_count:
+            best_code = code
+            best_count = counts[code]
+    return best_code
 
 
 def detect_language_name(text: str) -> str | None:
+    """Return the last language explicitly named in the turn.
+
+    “Still in Gujarati, please speak English” must select English, not the
+    first language mentioned. Last mention wins.
+    """
+
     lowered = text.lower()
+    best_code: str | None = None
+    best_position = -1
     for alias, code in LANGUAGE_ALIASES.items():
-        if alias.lower() in lowered:
-            return code
-    return None
+        position = lowered.rfind(alias.lower())
+        if position > best_position:
+            best_position = position
+            best_code = code
+    return best_code
 
 
 def detect_language_request(text: str) -> str | None:
@@ -166,10 +214,18 @@ def reply_matches_language(text: str, language_code: str) -> bool:
     detected = detect_script_language(text)
     if language_code == "en-IN":
         return detected is None
-    expected = LANGUAGE_SCRIPTS.get(language_code)
+    expected = LANGUAGE_SCRIPT_CODES.get(language_code)
     if expected is None:
         return True
-    return detected is None or detected == language_code
+    if detected is None:
+        # Hinglish is normal for Hindi/Marathi. For Bengali, Gujarati, Telugu,
+        # Tamil and the other Indic voices, a full English reply is a language
+        # regression, not a product name. Short Latin-only product strings pass.
+        if language_code in {"hi-IN", "mr-IN"}:
+            return True
+        latin_words = re.findall(r"[A-Za-z]{2,}", text)
+        return len(latin_words) < 4
+    return detected == expected
 
 
 def language_enforcement_note(language_code: str) -> str:
@@ -223,20 +279,19 @@ async def enforce_reply_language(
         {"role": "user", "content": text},
     ]
     try:
-        response = await client.chat(messages, max_tokens=260, temperature=0.1)
-        choices = response.get("choices") or []
-        content = (choices[0].get("message") or {}).get("content") if choices else None
-        if isinstance(content, str):
-            candidate = content.strip().strip('"')
-            if candidate and reply_matches_language(candidate, language_code):
-                return candidate
+        for temperature in (0.1, 0.0):
+            response = await client.chat(messages, max_tokens=260, temperature=temperature)
+            choices = response.get("choices") or []
+            content = (choices[0].get("message") or {}).get("content") if choices else None
+            if isinstance(content, str):
+                candidate = content.strip().strip('"')
+                if candidate and reply_matches_language(candidate, language_code):
+                    return candidate
     except Exception:
         pass
 
-    if language_code == "en-IN":
-        # Never return a Telugu reply after an explicit English request.
-        return "Sorry, I missed that. Could you say it again?"
-    return text
+    # Never return text in a different script from the selected language.
+    return "Sorry, I missed that. Could you say it again?"
 
 
 

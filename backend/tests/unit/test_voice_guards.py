@@ -8,6 +8,7 @@ from uuid import uuid4
 from app.modules.voice.agent import (
     detect_language_name,
     detect_language_request,
+    detect_script_language,
     language_enforcement_note,
     looks_like_confirmation,
     looks_like_order_intent,
@@ -75,6 +76,9 @@ def test_language_request_switches_to_a_supported_voice_language() -> None:
     assert detect_language_name("I need 10 packs") is None
     assert detect_language_request("దయచేసి తెలుగులో మాట్లాడండి") == "te-IN"
     assert detect_language_request("தமிழில் பேசுங்கள்") == "ta-IN"
+    # The last named language wins: “still in Gujarati, speak English”.
+    assert detect_language_name("It is still in Gujarati. We need English.") == "en-IN"
+    assert detect_language_name("English nahi, Gujarati mein bolo") == "gu-IN"
 
 
 def test_language_choice_is_stable_after_confirmation() -> None:
@@ -91,6 +95,27 @@ def test_reply_language_guard_detects_a_telugu_reply_after_english_switch() -> N
     assert reply_matches_language("అవును, మీ ఆర్డర్ కన్ఫర్మ్ అయింది.", "en-IN") is False
     assert reply_matches_language("అవును, మీ ఆర్డర్", "te-IN") is True
     assert reply_matches_language("हाँ जी, ऑर्डर", "te-IN") is False
+
+
+def test_danda_punctuation_does_not_turn_bengali_or_gujarati_into_hindi() -> None:
+    # Bengali and Gujarati normally use the Devanagari danda as a full stop.
+    assert detect_script_language("ঠিক আছে। আপনার stock ভালো আছে।") == "bn-IN"
+    assert detect_script_language("ઠીક છે। તમારો stock સારો છે।") == "gu-IN"
+    assert detect_script_language("हाँ ठीक है। ऑर्डर दे दीजिए।") == "hi-IN"
+    assert detect_script_language("సరే। ఆర్డర్ ఇవ్వండి।") == "te-IN"
+    assert reply_matches_language("ঠিক আছে।", "hi-IN") is False
+    assert reply_matches_language("ઠીક છે।", "gu-IN") is True
+
+
+def test_indic_voices_do_not_accept_a_full_english_reply() -> None:
+    english = "Your identity is verified. How many packs do you need this month?"
+    assert reply_matches_language(english, "bn-IN") is False
+    assert reply_matches_language(english, "gu-IN") is False
+    assert reply_matches_language(english, "te-IN") is False
+    # Hinglish is legitimate for Hindi and Marathi.
+    assert reply_matches_language("Haan, 12 pack chahiye", "hi-IN") is True
+    # A short Latin-only product string is not treated as an English reply.
+    assert reply_matches_language("Parachute Hair Cream 100 g", "bn-IN") is True
 
 
 def test_language_enforcement_note_forbids_mirroring_the_old_script() -> None:

@@ -510,11 +510,13 @@ class VoiceSessionRunner:
         if verified_now:
             # Do not let the model jump straight to a product after identity.
             # The next step is always an open discovery question.
-            reply = discovery_prompt(self.ctx.language_code)
-            for message in reversed(used):
-                if message.get("role") == "assistant":
-                    message["content"] = reply
-                    break
+            prompt = discovery_prompt(self.ctx.language_code)
+            if prompt:
+                reply = prompt
+                for message in reversed(used):
+                    if message.get("role") == "assistant":
+                        message["content"] = reply
+                        break
         self.history.extend(used)
         if len(self.history) > 24:
             self.history = self.history[-24:]

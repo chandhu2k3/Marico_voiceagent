@@ -407,13 +407,17 @@ greeting (stored language)
 
 Supported TTS voices: Hindi, English, Telugu, Tamil, Gujarati, Marathi, Kannada, Malayalam, Bengali, Punjabi, Odia. Saaras can transcribe more, but the agent does not claim a voice Bulbul cannot synthesise. The system prompt explicitly forbids saying “only Hindi and English”.
 
-**Language enforcement (added after a live Telugu→English failure):**
+**Language enforcement (added after live language-drift failures):**
 
 - The language directive is placed **after** the conversation history and immediately before the current user turn, so 16 turns of the old language cannot outvote it.
 - The directive names the selected language and script and says explicitly: do not mirror the previous language.
-- After generation, `reply_matches_language()` checks the script. English must contain no Indic script; an Indic language must not return a different Indic script.
-- If the reply is in the wrong script, `enforce_reply_language()` makes one rewrite call that preserves facts, numbers and product names. If even that fails for English, it returns a short English recovery line rather than a Telugu reply.
+- If a turn names more than one language, the **last** named language wins: “still in Gujarati, please speak English” selects English.
+- Script detection counts characters per block and ignores the shared Devanagari danda (`।`, U+0964). Bengali, Gujarati and Telugu sentences that use the danda are no longer misread as Hindi.
+- After generation, `reply_matches_language()` checks the script. English must contain no Indic script. For Bengali, Gujarati, Telugu, Tamil and the other Indic voices, a full English reply is treated as a language regression; Hinglish remains valid for Hindi and Marathi, and short Latin-only product strings are allowed.
+- If the reply is in the wrong script, `enforce_reply_language()` makes up to two rewrite calls that preserve facts, numbers and product names. If both fail, it returns a short English recovery line rather than text in the wrong script.
 - The corrected text replaces the draft in history, so the next turn does not learn the wrong-language version.
+- The deterministic post-identity discovery question exists for all 11 supported voices, so it cannot fall back to English for a Bengali/Gujarati/Telugu session.
+
 
 
 ### 5.7 Identity and the verified brief

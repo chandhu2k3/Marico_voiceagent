@@ -338,13 +338,14 @@ export function LiveConsole() {
   const refreshInFlightRef = useRef<Promise<string | null> | null>(null);
 
   const refreshAccess = useCallback(async (): Promise<string | null> => {
-    if (!refreshToken) return null;
+    const latestRefresh = localStorage.getItem("marico_refresh") ?? refreshToken;
+    if (!latestRefresh) return null;
     if (refreshInFlightRef.current) return refreshInFlightRef.current;
     const task = (async () => {
       const response = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refresh_token: refreshToken }),
+        body: JSON.stringify({ refresh_token: latestRefresh }),
       });
       if (!response.ok) return null;
       const data = (await response.json()) as TokenResponse;

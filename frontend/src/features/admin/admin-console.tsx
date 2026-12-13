@@ -463,13 +463,14 @@ export function AdminConsole() {
   const refreshInFlight = useRef<Promise<string | null> | null>(null);
 
   const refreshAccess = useCallback(async (): Promise<string | null> => {
-    if (!refreshToken) return null;
+    const latestRefresh = localStorage.getItem("marico_refresh") ?? refreshToken;
+    if (!latestRefresh) return null;
     if (refreshInFlight.current) return refreshInFlight.current;
     const task = (async () => {
       const response = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refresh_token: refreshToken }),
+        body: JSON.stringify({ refresh_token: latestRefresh }),
       });
       if (!response.ok) return null;
       const data = (await response.json()) as TokenResponse;
@@ -1187,8 +1188,18 @@ export function AdminConsole() {
       </header>
 
       {error ? (
-        <div className="mt-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">
-          {error}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => {
+              setError(null);
+              void loadAll();
+            }}
+            className="rounded-md border border-rose-400/40 px-3 py-1 text-xs font-medium text-rose-100 hover:bg-rose-500/20"
+          >
+            Retry
+          </button>
         </div>
       ) : null}
       {notice ? (

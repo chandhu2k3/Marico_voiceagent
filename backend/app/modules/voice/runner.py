@@ -135,6 +135,7 @@ class VoiceSessionRunner:
         self.history: list[dict[str, Any]] = []
         self.transcript: list[dict[str, object]] = []
         self.turn_metrics: list[dict[str, Any]] = []
+        self.turn_id = 0
         self.queue: asyncio.Queue[tuple[str, Any, float]] = asyncio.Queue()
         self.closed = False
         self.speaking = False
@@ -177,7 +178,7 @@ class VoiceSessionRunner:
         self.barge_task = asyncio.create_task(self._flush_playback())
 
     async def _flush_playback(self) -> None:
-        await self.send({"type": "control", "action": "stop_audio"})
+        await self.send({"type": "control", "action": "stop_audio", "turn_id": self.turn_id})
         if self.tts_stream is not None:
             await self.tts_stream.close()
         if self.human_takeover:
@@ -415,7 +416,14 @@ class VoiceSessionRunner:
     ) -> None:
         if self.human_takeover:
             return
+        if self.barge_task is not None:
+            # Flush the stop_audio/state messages before the next turn can
+            # speak, otherwise a new reply can be queued behind old audio.
+            with contextlib.suppress(Exception):
+                await self.barge_task
+            self.barge_task = None
         self.user_turns += 1
+        self.turn_id += 1
         self.ctx.last_user_text = text
 
         was_confirmed = self.ctx.language_confirmed
@@ -707,7 +715,7 @@ class VoiceSessionRunner:
         self.speaking = True
         self.cancel_speaking = False
         self.barge_in_sent = False
-        await self.send({"type": "state", "value": "speaking"})
+        await self.send({"type": "state", "value": "speaking", "turn_id": self.turn_id})
         first_ms = 0
         first_audio_at: float | None = None
         index = 0
@@ -728,6 +736,7 @@ class VoiceSessionRunner:
                         "mime": "audio/pcm",
                         "sample_rate": SAMPLE_RATE,
                         "chunk_index": index,
+                        "turn_id": self.turn_id,
                         "data": base64.b64encode(audio).decode("ascii"),
                     }
                 )
@@ -749,7 +758,7 @@ class VoiceSessionRunner:
         self.barge_in_sent = False
         first_ms = 0
         first_audio_at: float | None = None
-        await self.send({"type": "state", "value": "speaking"})
+        await self.send({"type": "state", "value": "speaking", "turn_id": self.turn_id})
         semaphore = asyncio.Semaphore(3)
 
         async def synthesize(index: int, chunk: str) -> tuple[int, bytes, float]:
@@ -786,6 +795,7 @@ class VoiceSessionRunner:
                         "type": "audio",
                         "mime": "audio/wav",
                         "chunk_index": index,
+                        "turn_id": self.turn_id,
                         "data": base64.b64encode(audio).decode("ascii"),
                     }
                 )

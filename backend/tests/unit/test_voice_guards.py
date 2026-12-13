@@ -247,7 +247,12 @@ async def test_barge_in_stops_playback_and_marks_listening() -> None:
     await asyncio.sleep(0)
 
     assert runner.cancel_speaking is True
-    assert {"type": "control", "action": "stop_audio"} in ws.sent
+    stop = next(
+        message
+        for message in ws.sent
+        if message.get("type") == "control" and message.get("action") == "stop_audio"
+    )
+    assert stop["turn_id"] == runner.turn_id
     assert {"type": "state", "value": "listening"} in ws.sent
 
 
@@ -285,5 +290,10 @@ async def test_typed_message_while_speaking_stops_playback() -> None:
     await asyncio.sleep(0)
 
     assert runner.cancel_speaking is True
-    assert {"type": "control", "action": "stop_audio"} in ws.sent
+    stop = next(
+        message
+        for message in ws.sent
+        if message.get("type") == "control" and message.get("action") == "stop_audio"
+    )
+    assert stop["turn_id"] == runner.turn_id
     assert runner.queue.qsize() == 1

@@ -319,6 +319,7 @@ export function LiveConsole() {
   const micRef = useRef<MicCapture | null>(null);
   const agentSpeakingRef = useRef(false);
   const ignoreAudioRef = useRef(false);
+  const activeTurnRef = useRef(0);
   const humanTakeoverRef = useRef(false);
   const campaignContextRef = useRef<{ id: string; memberId: string } | null>(null);
   const callbackIdRef = useRef<string | null>(null);
@@ -541,6 +542,7 @@ export function LiveConsole() {
   }
 
   function resetAudioQueue(stopLateAudio = true) {
+    activeTurnRef.current = -1;
     currentAudioRef.current?.pause();
     currentAudioRef.current = null;
     audioQueueRef.current.forEach((url) => URL.revokeObjectURL(url));
@@ -573,9 +575,10 @@ export function LiveConsole() {
     return audioContextRef.current;
   }
 
-  async function enqueuePcm(base64: string, sampleRate: number) {
-    if (ignoreAudioRef.current) return;
+  async function enqueuePcm(base64: string, sampleRate: number, turnId: number) {
+    if (ignoreAudioRef.current || turnId !== activeTurnRef.current) return;
     const context = await ensureAudioContext();
+    if (ignoreAudioRef.current || turnId !== activeTurnRef.current) return;
     const binary = atob(base64);
     const bytes = new Uint8Array(binary.length);
     for (let index = 0; index < binary.length; index += 1) {
@@ -626,8 +629,8 @@ export function LiveConsole() {
     });
   }
 
-  function enqueueAudio(base64: string) {
-    if (ignoreAudioRef.current) return;
+  function enqueueAudio(base64: string, turnId: number) {
+    if (ignoreAudioRef.current || turnId !== activeTurnRef.current) return;
     const binary = atob(base64);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
@@ -705,6 +708,7 @@ export function LiveConsole() {
       setAgentState(value);
       agentSpeakingRef.current = value === "speaking";
       if (value === "speaking") {
+        activeTurnRef.current = Number(message.turn_id ?? 0);
         ignoreAudioRef.current = false;
       }
       if (value === "human") {
@@ -717,12 +721,19 @@ export function LiveConsole() {
       }
     } else if (type === "control") {
       if (String(message.action ?? "") === "stop_audio") {
-        resetAudioQueue();
+        const stopTurn = Number(message.turn_id ?? -1);
+        if (stopTurn < 0 || stopTurn === activeTurnRef.current) {
+          resetAudioQueue();
+        }
       }
     } else if (type === "audio") {
-      enqueueAudio(String(message.data ?? ""));
+      enqueueAudio(String(message.data ?? ""), Number(message.turn_id ?? 0));
     } else if (type === "audio_pcm") {
-      void enqueuePcm(String(message.data ?? ""), Number(message.sample_rate ?? 16000));
+      void enqueuePcm(
+        String(message.data ?? ""),
+        Number(message.sample_rate ?? 16000),
+        Number(message.turn_id ?? 0),
+      );
     } else if (type === "tool") {
       setToolEvents((previous) => [
         ...previous.slice(-7),
@@ -916,6 +927,12 @@ export function LiveConsole() {
   function sendText(text: string) {
     const trimmed = text.trim();
     if (!trimmed || wsRef.current?.readyState !== WebSocket.OPEN) return;
+    if (agentSpeakingRef.current) {
+      // Stop the old reply locally before the round trip; the server also
+      // cancels TTS, but queued WAV chunks must not keep playing.
+      resetAudioQueue();
+      wsRef.current.send(JSON.stringify({ type: "barge_in" }));
+    }
     setTranscript((previous) => [
       ...previous,
       { id: `${Date.now()}-user`, role: "user", text: trimmed, at: new Date().toISOString() },

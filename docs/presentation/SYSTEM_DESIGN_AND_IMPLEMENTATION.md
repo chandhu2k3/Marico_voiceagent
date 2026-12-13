@@ -466,8 +466,11 @@ A repeat confirmation returns the existing confirmed order without a second outb
 ### 5.9 Barge-in, typed interruption and takeover
 
 - Server VAD detects speech energy while the agent is speaking (`RMS ≥ 0.022`).
-- `begin_barge_in()` sets `cancel_speaking`, sends `{"type":"control","action":"stop_audio"}`, closes the streaming TTS socket, and sets state to `listening`.
-- The browser clears scheduled PCM sources and ignores late chunks.
+- `begin_barge_in()` sets `cancel_speaking`, sends `{"type":"control","action":"stop_audio","turn_id":N}`, closes the streaming TTS socket, and sets state to `listening`.
+- The browser clears scheduled PCM sources, pauses the current WAV element, revokes queued WAV blobs, and sets `activeTurn = -1`.
+- Typed input during playback calls the same local reset and sends `barge_in` before the text, so it does not wait for the server round trip.
+- Every `state=speaking` and audio event carries a `turn_id`. The browser drops audio whose `turn_id` is not the active turn, so late chunks from the interrupted reply cannot be appended behind the new answer.
+- The next turn awaits the pending `stop_audio` flush before it speaks, removing the race where a new reply starts before the old audio is cancelled.
 - The new utterance becomes the next turn; the interrupted answer is not resumed.
 - Typed input during playback triggers the same path before queueing.
 - The browser also has a client-side barge detector: two frames above RMS `0.055` while speaking.
@@ -565,7 +568,8 @@ getUserMedia (echo cancellation, noise suppression, AGC)
 
 - Streaming TTS: base64 PCM chunks (`audio_pcm`) → `AudioContext.createBufferSource` scheduled back-to-back.
 - REST fallback: base64 WAV (`audio`) → `Audio` element queue.
-- Barge-in: `stop_audio` flushes both queues; late chunks are ignored until the next `speaking` state.
+- Both paths carry `turn_id`. On barge-in, `stop_audio` pauses the current WAV element, revokes queued blobs, stops scheduled PCM sources, and marks the active turn as stale. Late chunks from that turn are dropped.
+- Typed input stops the same queues locally before sending the text, so the old answer does not keep playing while the new one is generated.
 
 **Twilio path (`TwilioMediaAdapter`):**
 

@@ -8,9 +8,11 @@ from uuid import uuid4
 from app.modules.voice.agent import (
     detect_language_name,
     detect_language_request,
+    language_enforcement_note,
     looks_like_confirmation,
     looks_like_order_intent,
     order_hints,
+    reply_matches_language,
     split_for_speech,
     system_prompt,
 )
@@ -82,6 +84,21 @@ def test_language_choice_is_stable_after_confirmation() -> None:
     assert resolve_language_choice("Haan bolo", "te-IN", confirmed=True) is None
     # An explicit request still switches.
     assert resolve_language_choice("English mein bolo", "hi-IN", confirmed=True) == "en-IN"
+
+
+def test_reply_language_guard_detects_a_telugu_reply_after_english_switch() -> None:
+    assert reply_matches_language("Yes, your order is confirmed.", "en-IN") is True
+    assert reply_matches_language("అవును, మీ ఆర్డర్ కన్ఫర్మ్ అయింది.", "en-IN") is False
+    assert reply_matches_language("అవును, మీ ఆర్డర్", "te-IN") is True
+    assert reply_matches_language("हाँ जी, ऑर्डर", "te-IN") is False
+
+
+def test_language_enforcement_note_forbids_mirroring_the_old_script() -> None:
+    note = language_enforcement_note("en-IN")
+    assert "Indian English" in note
+    assert "Telugu" in note
+    assert "Do not mirror" in note
+
 
 
 def test_first_affirmative_does_not_verify_identity_before_the_question() -> None:

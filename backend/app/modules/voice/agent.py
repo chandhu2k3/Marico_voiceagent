@@ -33,6 +33,20 @@ LANGUAGE_NAMES = {
     "pa-IN": "Punjabi",
 }
 
+LANGUAGE_SCRIPTS = {
+    "hi-IN": "Devanagari",
+    "en-IN": "Latin",
+    "ta-IN": "Tamil",
+    "te-IN": "Telugu",
+    "gu-IN": "Gujarati",
+    "mr-IN": "Devanagari",
+    "kn-IN": "Kannada",
+    "ml-IN": "Malayalam",
+    "bn-IN": "Bengali",
+    "od-IN": "Odia",
+    "pa-IN": "Gurmukhi",
+}
+
 DISCOVERY_PROMPTS = {
     "hi-IN": (
         "Ji, aapki identity confirm ho gayi. Aapke paas is waqt kaunse products ka stock "
@@ -139,6 +153,91 @@ def detect_language_request(text: str) -> str | None:
     if named is not None:
         return named
     return detect_script_language(text)
+
+
+def reply_matches_language(text: str, language_code: str) -> bool:
+    """Check whether a reply is in the selected language's script.
+
+    English must contain no Indic script. For Indic languages, a different
+    Indic script is a hard mismatch; Latin-only text is tolerated because
+    Hinglish and product/brand names are common.
+    """
+
+    detected = detect_script_language(text)
+    if language_code == "en-IN":
+        return detected is None
+    expected = LANGUAGE_SCRIPTS.get(language_code)
+    if expected is None:
+        return True
+    return detected is None or detected == language_code
+
+
+def language_enforcement_note(language_code: str) -> str:
+    """A recency-weighted instruction placed immediately before the user turn."""
+
+    name = LANGUAGE_NAMES.get(language_code, language_code)
+    if language_code == "en-IN":
+        return (
+            "LANGUAGE ENFORCEMENT: the retailer's selected language is Indian English. "
+            "Write the next reply only in Indian English using Latin script. Do not use "
+            "Telugu, Hindi, Tamil, Devanagari or any Indic script, even if earlier turns "
+            "used one. Do not mirror the previous language. Product and brand names may "
+            "stay in Latin."
+        )
+    script = LANGUAGE_SCRIPTS.get(language_code, "its native script")
+    return (
+        f"LANGUAGE ENFORCEMENT: the retailer's selected language is {name}. Write the "
+        f"next reply only in {name} using {script} script. Do not answer in English or "
+        "another language, even if earlier turns did. Do not mirror the previous language. "
+        "Product and brand names may stay in Latin."
+    )
+
+
+async def enforce_reply_language(
+    client: SarvamClient,
+    text: str,
+    language_code: str,
+) -> str:
+    """Rewrite a reply that came back in the wrong script.
+
+    The model sometimes mirrors 16 turns of history even when the selected
+    language changed. A single rewrite call is cheaper and safer than
+    replaying tool calls, which could duplicate an order mutation.
+    """
+
+    if not text.strip() or reply_matches_language(text, language_code):
+        return text
+
+    name = LANGUAGE_NAMES.get(language_code, language_code)
+    script = LANGUAGE_SCRIPTS.get(language_code, "its native script")
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                f"You are a language editor. Rewrite the assistant reply in {name} using "
+                f"{script} script. Preserve every fact, number, product name, pack size and "
+                "question exactly. Do not add or remove information. Output only the "
+                "rewritten reply, with no quotes or explanation."
+            ),
+        },
+        {"role": "user", "content": text},
+    ]
+    try:
+        response = await client.chat(messages, max_tokens=260, temperature=0.1)
+        choices = response.get("choices") or []
+        content = (choices[0].get("message") or {}).get("content") if choices else None
+        if isinstance(content, str):
+            candidate = content.strip().strip('"')
+            if candidate and reply_matches_language(candidate, language_code):
+                return candidate
+    except Exception:
+        pass
+
+    if language_code == "en-IN":
+        # Never return a Telugu reply after an explicit English request.
+        return "Sorry, I missed that. Could you say it again?"
+    return text
+
 
 
 def system_prompt(ctx: TurnContext, extra: dict[str, Any]) -> str:
@@ -463,13 +562,15 @@ async def run_agent_turn(
     box_without_packs = _is_box_quantity_without_packs(user_text)
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": system_prompt(ctx, extra)},
-        *([{"role": "system", "content": system_note}] if system_note else []),
         *history[-16:],
-        {"role": "user", "content": user_text},
     ]
+    if system_note:
+        messages.append({"role": "system", "content": system_note})
+    messages.append({"role": "system", "content": language_enforcement_note(ctx.language_code)})
+    messages.append({"role": "user", "content": user_text})
     if box_without_packs:
         messages.insert(
-            1,
+            len(messages) - 1,
             {
                 "role": "system",
                 "content": (
@@ -601,7 +702,15 @@ async def run_agent_turn(
             final_text = "I have updated the order. Should I read back the full summary?"
         else:
             final_text = "Sorry, I could not complete that. Let me arrange a callback for you."
-    used.append({"role": "assistant", "content": final_text})
+    final_text = await enforce_reply_language(client, final_text, ctx.language_code)
+    replaced = False
+    for message in reversed(used):
+        if message.get("role") == "assistant" and message.get("content"):
+            message["content"] = final_text
+            replaced = True
+            break
+    if not replaced:
+        used.append({"role": "assistant", "content": final_text})
     return final_text, used
 
 

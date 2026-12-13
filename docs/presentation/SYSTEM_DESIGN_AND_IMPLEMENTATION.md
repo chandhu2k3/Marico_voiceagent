@@ -386,6 +386,7 @@ These are the parts that make the agent safe. They are code, not prompt suggesti
 | Discovery override | `process_user_text` | After identity, the next reply is replaced with a deterministic open discovery question, so the model cannot jump to a product. |
 | Identity-loop guard | `_reply_asks_identity` | If the model asks for identity after verification, a deterministic fallback replaces the reply. |
 | Stock tool dedupe | `run_agent_turn` | After a line result includes stock, `get_inventory` is removed for that turn. |
+| Reply-script guard | `reply_matches_language` + `enforce_reply_language` | A reply in the wrong script is rewritten once; English never returns an Indic-script reply. |
 | End-call handling | `TurnContext.end_requested` | The loop stops and the session closes. |
 
 ### 5.6 Language state machine
@@ -405,6 +406,15 @@ greeting (stored language)
 ```
 
 Supported TTS voices: Hindi, English, Telugu, Tamil, Gujarati, Marathi, Kannada, Malayalam, Bengali, Punjabi, Odia. Saaras can transcribe more, but the agent does not claim a voice Bulbul cannot synthesise. The system prompt explicitly forbids saying “only Hindi and English”.
+
+**Language enforcement (added after a live Telugu→English failure):**
+
+- The language directive is placed **after** the conversation history and immediately before the current user turn, so 16 turns of the old language cannot outvote it.
+- The directive names the selected language and script and says explicitly: do not mirror the previous language.
+- After generation, `reply_matches_language()` checks the script. English must contain no Indic script; an Indic language must not return a different Indic script.
+- If the reply is in the wrong script, `enforce_reply_language()` makes one rewrite call that preserves facts, numbers and product names. If even that fails for English, it returns a short English recovery line rather than a Telugu reply.
+- The corrected text replaces the draft in history, so the next turn does not learn the wrong-language version.
+
 
 ### 5.7 Identity and the verified brief
 

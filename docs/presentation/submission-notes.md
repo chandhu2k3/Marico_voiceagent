@@ -1,7 +1,9 @@
 # Submission Notes, Presenter Script and Q&A
 
 **Deck version:** 2026-12-10 (final submission build)
-**Companion document:** `docs/presentation/TPM_Architecture_Decision_Review.md`
+**Companion documents:**
+`docs/presentation/TPM_Architecture_Decision_Review.md` (decisions, NFR matrix, Q&A)
+`docs/presentation/SYSTEM_DESIGN_AND_IMPLEMENTATION.md` (HLD, LLD, agent loop, data model, runbook)
 
 ---
 

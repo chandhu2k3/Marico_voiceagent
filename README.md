@@ -306,6 +306,7 @@ The golden edge-case set is `docs/testing/golden-set.json` (54 cases). Its struc
 - `docs/presentation/MARICO_Scalability_Approach.pdf` — 3-slide scalability deck (PPTX alongside).
 - `docs/presentation/submission-notes.md` - upload links, GitHub steps, 5-minute narrative and Q&A.
 - `docs/presentation/TPM_Architecture_Decision_Review.md` - decision register, NFR matrix, capacity maths, eval limits and panel Q&A.
+- `docs/presentation/SYSTEM_DESIGN_AND_IMPLEMENTATION.md` - HLD, LLD, agent orchestration, data model, stack decisions, Docker, runbook and implementation map.
 - `docs/decisions/decision-log.md` — approved decisions.
 
 ## Known limitations

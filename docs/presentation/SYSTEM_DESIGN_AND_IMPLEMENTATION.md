@@ -570,6 +570,7 @@ getUserMedia (echo cancellation, noise suppression, AGC)
 - REST fallback: base64 WAV (`audio`) → `Audio` element queue.
 - Both paths carry `turn_id`. On barge-in, `stop_audio` pauses the current WAV element, revokes queued blobs, stops scheduled PCM sources, and marks the active turn as stale. Late chunks from that turn are dropped.
 - Typed input stops the same queues locally before sending the text, so the old answer does not keep playing while the new one is generated.
+- `state=listening` means the server has **sent** all chunks, not that the browser has **played** them. The client keeps barge detection active while `hasPendingAudio()` is true, and a playback epoch prevents an in-flight `audio.play()` promise from starting a chunk after a reset.
 
 **Twilio path (`TwilioMediaAdapter`):**
 

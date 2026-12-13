@@ -333,6 +333,7 @@ export function LiveConsole() {
   const audioContextRef = useRef<AudioContext | null>(null);
   const pcmSourcesRef = useRef<AudioBufferSourceNode[]>([]);
   const nextPcmTimeRef = useRef(0);
+  const audioEpochRef = useRef(0);
   const transcriptEndRef = useRef<HTMLDivElement | null>(null);
   const refreshInFlightRef = useRef<Promise<string | null> | null>(null);
 
@@ -543,6 +544,7 @@ export function LiveConsole() {
 
   function resetAudioQueue(stopLateAudio = true) {
     activeTurnRef.current = -1;
+    audioEpochRef.current += 1;
     currentAudioRef.current?.pause();
     currentAudioRef.current = null;
     audioQueueRef.current.forEach((url) => URL.revokeObjectURL(url));
@@ -562,6 +564,15 @@ export function LiveConsole() {
       audioContextRef.current = null;
     }
     if (stopLateAudio) ignoreAudioRef.current = true;
+  }
+
+  function hasPendingAudio() {
+    return (
+      Boolean(currentAudioRef.current) ||
+      audioQueueRef.current.length > 0 ||
+      pcmSourcesRef.current.length > 0 ||
+      audioPlayingRef.current
+    );
   }
 
   async function ensureAudioContext(): Promise<AudioContext> {
@@ -609,24 +620,38 @@ export function LiveConsole() {
     const next = audioQueueRef.current.shift();
     if (!next) return;
     audioPlayingRef.current = true;
+    const epoch = audioEpochRef.current;
     const audio = new Audio(next);
     currentAudioRef.current = audio;
-    audio.onended = () => {
+    const finish = () => {
+      if (currentAudioRef.current !== audio) {
+        URL.revokeObjectURL(next);
+        return;
+      }
       URL.revokeObjectURL(next);
       audioPlayingRef.current = false;
       currentAudioRef.current = null;
       playNextAudio();
     };
-    audio.onerror = () => {
-      URL.revokeObjectURL(next);
-      audioPlayingRef.current = false;
-      currentAudioRef.current = null;
-      playNextAudio();
-    };
-    void audio.play().catch(() => {
-      audioPlayingRef.current = false;
-      currentAudioRef.current = null;
-    });
+    audio.onended = finish;
+    audio.onerror = finish;
+    void audio
+      .play()
+      .then(() => {
+        // A barge-in can land while play() is resolving. Without this check,
+        // the element becomes untracked and keeps speaking the old answer.
+        if (epoch !== audioEpochRef.current || currentAudioRef.current !== audio) {
+          audio.pause();
+          audio.currentTime = 0;
+          URL.revokeObjectURL(next);
+        }
+      })
+      .catch(() => {
+        if (currentAudioRef.current === audio) {
+          audioPlayingRef.current = false;
+          currentAudioRef.current = null;
+        }
+      });
   }
 
   function enqueueAudio(base64: string, turnId: number) {
@@ -915,7 +940,7 @@ export function LiveConsole() {
             wsRef.current.send(JSON.stringify({ type: "barge_in" }));
           }
         },
-        () => agentSpeakingRef.current,
+        () => agentSpeakingRef.current || hasPendingAudio(),
       );
       micRef.current = capture;
       setMicOn(true);
@@ -927,9 +952,9 @@ export function LiveConsole() {
   function sendText(text: string) {
     const trimmed = text.trim();
     if (!trimmed || wsRef.current?.readyState !== WebSocket.OPEN) return;
-    if (agentSpeakingRef.current) {
+    if (agentSpeakingRef.current || hasPendingAudio()) {
       // Stop the old reply locally before the round trip; the server also
-      // cancels TTS, but queued WAV chunks must not keep playing.
+      // cancels TTS, but queued WAV/PCM must not keep playing.
       resetAudioQueue();
       wsRef.current.send(JSON.stringify({ type: "barge_in" }));
     }

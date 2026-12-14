@@ -475,6 +475,7 @@ async def generate_greeting(
 TOOL_SCHEMAS_BY_NAME = {tool["function"]["name"]: tool for tool in TOOL_SCHEMAS}
 ORDER_TOOL_SCHEMA = [TOOL_SCHEMAS_BY_NAME["set_order_item"]]
 REMOVE_TOOL_SCHEMA = [TOOL_SCHEMAS_BY_NAME["remove_order_item"]]
+DNC_TOOL_SCHEMA = [TOOL_SCHEMAS_BY_NAME["mark_do_not_call"]]
 ORDER_TOOL_NAMES = {
     "set_order_item",
     "remove_order_item",
@@ -580,6 +581,26 @@ def removal_product_query(text: str) -> str:
         flags=re.IGNORECASE,
     )
     return re.sub(r"\s+", " ", cleaned).strip() or text
+
+
+DNC_PHRASES = (
+    "do not call",
+    "don't call",
+    "never call",
+    "stop calling",
+    "do-not-call",
+    "dnc",
+    "call mat karna",
+    "dobara call mat",
+    "phir call mat",
+    "kabhi call mat",
+    "phone mat karna",
+)
+
+
+def looks_like_dnc_request(text: str) -> bool:
+    lowered = text.lower()
+    return any(phrase in lowered for phrase in DNC_PHRASES)
 
 
 def order_hints(text: str) -> dict[str, Any]:
@@ -690,27 +711,41 @@ async def run_agent_turn(
             available_tools = [
                 tool for tool in available_tools if tool["function"]["name"] not in ORDER_TOOL_NAMES
             ]
+    force_dnc = ctx.language_confirmed and looks_like_dnc_request(user_text)
     force_confirm = (
         ctx.identity_verified
         and ctx.order_id is not None
         and looks_like_confirmation(user_text)
         and last_assistant_asks_confirmation(history)
+        and not force_dnc
     )
     force_removal = (
         ctx.identity_verified
         and ctx.order_id is not None
         and looks_like_removal_intent(user_text)
         and not force_confirm
+        and not force_dnc
     )
     force_order_capture = (
         ctx.identity_verified
         and looks_like_order_intent(user_text)
         and not force_confirm
         and not force_removal
+        and not force_dnc
     )
     hints = order_hints(user_text)
     for iteration in range(8):
-        if iteration == 0 and force_confirm:
+        if iteration == 0 and force_dnc:
+            response = await client.chat(
+                messages,
+                DNC_TOOL_SCHEMA,
+                tool_choice={
+                    "type": "function",
+                    "function": {"name": "mark_do_not_call"},
+                },
+                max_tokens=220,
+            )
+        elif iteration == 0 and force_confirm:
             response = await client.chat(
                 messages,
                 CONFIRM_TOOL_SCHEMA,
@@ -781,6 +816,8 @@ async def run_agent_turn(
                         args["product_query"] = removal_product_query(user_text)
                     if hints.get("pack_size"):
                         args["pack_size"] = hints["pack_size"]
+                if name == "mark_do_not_call" and force_dnc and not args.get("reason"):
+                    args["reason"] = user_text
                 result = await execute_tool(name, args, ctx, session_factory)
                 tool_message = {
                     "role": "tool",

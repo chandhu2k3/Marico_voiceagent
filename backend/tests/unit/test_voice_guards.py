@@ -11,6 +11,7 @@ from app.modules.voice.agent import (
     detect_script_language,
     language_enforcement_note,
     looks_like_confirmation,
+    looks_like_dnc_request,
     looks_like_order_intent,
     looks_like_removal_intent,
     order_hints,
@@ -248,6 +249,15 @@ def test_removal_intent_is_distinct_from_adding_an_item() -> None:
     assert looks_like_removal_intent("Add 12 packs of Parachute") is False
     cleaned = removal_product_query("Parachute Coconut Oil 500 ml line hata do")
     assert cleaned == "Parachute Coconut Oil 500 ml"
+
+
+def test_dnc_intent_is_explicit_and_does_not_capture_call_later() -> None:
+    assert looks_like_dnc_request("Mujhe dobara call mat karna") is True
+    assert looks_like_dnc_request("Do not call me again") is True
+    assert looks_like_dnc_request("Stop calling me") is True
+    assert looks_like_dnc_request("DNC laga do") is True
+    assert looks_like_dnc_request("Abhi mat karo, baad mein call karna") is False
+    assert looks_like_dnc_request("Call me later") is False
 
 
 async def test_barge_in_stops_playback_and_marks_listening() -> None:

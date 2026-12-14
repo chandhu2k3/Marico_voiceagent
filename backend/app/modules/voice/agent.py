@@ -404,6 +404,7 @@ BUSINESS RULES (non-negotiable)
 6. Billing price is the distributor price in INR. MRP is reference only. GST treatment is unresolved: do not add tax; if asked, say tax details will be confirmed on the invoice.
 7. Before confirming, read back exactly the latest order state shown in CALL CONTEXT (or the latest get_order_summary result): every line, pack size, pack count, unit price and subtotal. Then ask for an explicit yes. Call confirm_order only after hearing an explicit confirmation. Never read back or quote order lines from memory or from purchase history.
 8. When the retailer states a quantity they want for a specific product, call set_order_item in the same turn with that absolute pack count. Do not ask for permission again if they already asked for it. The CALL CONTEXT order state is authoritative; never add, remove or change an order line from memory.
+8b. To remove a line, call remove_order_item with the product name the retailer used; sku_code is optional. set_order_item with quantity_packs 0 also removes a line. A draft-line removal is a normal order edit: never escalate it to a human.
 9. Never claim an order exists or state order quantities unless a tool returned the order. Purchase history is not the order.
 10. Any change after confirmation must create a new draft; never silently change a confirmed order.
 11. Never add an item without the retailer's consent. Ask before cross-selling; one relevant suggestion at a time, based on purchase history or preferences.
@@ -473,6 +474,7 @@ async def generate_greeting(
 
 TOOL_SCHEMAS_BY_NAME = {tool["function"]["name"]: tool for tool in TOOL_SCHEMAS}
 ORDER_TOOL_SCHEMA = [TOOL_SCHEMAS_BY_NAME["set_order_item"]]
+REMOVE_TOOL_SCHEMA = [TOOL_SCHEMAS_BY_NAME["remove_order_item"]]
 ORDER_TOOL_NAMES = {
     "set_order_item",
     "remove_order_item",
@@ -545,6 +547,39 @@ def looks_like_order_intent(text: str) -> bool:
     )
     has_verb = any(verb in lowered for verb in ORDER_VERBS)
     return has_quantity and has_verb
+
+
+REMOVAL_PHRASES = (
+    "remove",
+    "hatao",
+    "hata do",
+    "hata dijiye",
+    "hata de",
+    "nikal do",
+    "nikalo",
+    "nikal dijiye",
+    "delete",
+    "cancel the line",
+    "cancel line",
+    "drop the line",
+    "line hata",
+)
+
+
+def looks_like_removal_intent(text: str) -> bool:
+    lowered = text.lower()
+    return any(phrase in lowered for phrase in REMOVAL_PHRASES)
+
+
+def removal_product_query(text: str) -> str:
+    cleaned = re.sub(
+        r"\b(remove|delete|drop|hatao|hata|nikal|dijiye|de|do|line|lines|item|items|"
+        r"from|the|current|draft|order|please)\b",
+        " ",
+        text,
+        flags=re.IGNORECASE,
+    )
+    return re.sub(r"\s+", " ", cleaned).strip() or text
 
 
 def order_hints(text: str) -> dict[str, Any]:
@@ -661,8 +696,17 @@ async def run_agent_turn(
         and looks_like_confirmation(user_text)
         and last_assistant_asks_confirmation(history)
     )
+    force_removal = (
+        ctx.identity_verified
+        and ctx.order_id is not None
+        and looks_like_removal_intent(user_text)
+        and not force_confirm
+    )
     force_order_capture = (
-        ctx.identity_verified and looks_like_order_intent(user_text) and not force_confirm
+        ctx.identity_verified
+        and looks_like_order_intent(user_text)
+        and not force_confirm
+        and not force_removal
     )
     hints = order_hints(user_text)
     for iteration in range(8):
@@ -673,6 +717,16 @@ async def run_agent_turn(
                 tool_choice={
                     "type": "function",
                     "function": {"name": "confirm_order"},
+                },
+                max_tokens=220,
+            )
+        elif iteration == 0 and force_removal:
+            response = await client.chat(
+                messages,
+                REMOVE_TOOL_SCHEMA,
+                tool_choice={
+                    "type": "function",
+                    "function": {"name": "remove_order_item"},
                 },
                 max_tokens=220,
             )
@@ -722,6 +776,11 @@ async def run_agent_turn(
                         args["quantity_packs"] = hints["quantity_packs"]
                 if name == "confirm_order" and force_confirm:
                     args["confirmation_text"] = user_text
+                if name == "remove_order_item" and force_removal:
+                    if not args.get("product_query"):
+                        args["product_query"] = removal_product_query(user_text)
+                    if hints.get("pack_size"):
+                        args["pack_size"] = hints["pack_size"]
                 result = await execute_tool(name, args, ctx, session_factory)
                 tool_message = {
                     "role": "tool",

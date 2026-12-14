@@ -12,7 +12,9 @@ from app.modules.voice.agent import (
     language_enforcement_note,
     looks_like_confirmation,
     looks_like_order_intent,
+    looks_like_removal_intent,
     order_hints,
+    removal_product_query,
     reply_matches_language,
     split_for_speech,
     system_prompt,
@@ -236,6 +238,16 @@ async def test_order_cannot_be_changed_before_identity() -> None:
 def test_confirmation_rejects_negative_answers() -> None:
     assert looks_like_confirmation("haan theek hai, confirm kar do") is True
     assert looks_like_confirmation("nahi, confirm mat karo") is False
+
+
+def test_removal_intent_is_distinct_from_adding_an_item() -> None:
+    assert looks_like_removal_intent("Remove the Saffola Gold line") is True
+    assert looks_like_removal_intent("Saffola Gold hata do") is True
+    assert looks_like_removal_intent("Saffola nikal do") is True
+    assert looks_like_removal_intent("I don't think I need them") is False
+    assert looks_like_removal_intent("Add 12 packs of Parachute") is False
+    cleaned = removal_product_query("Parachute Coconut Oil 500 ml line hata do")
+    assert cleaned == "Parachute Coconut Oil 500 ml"
 
 
 async def test_barge_in_stops_playback_and_marks_listening() -> None:

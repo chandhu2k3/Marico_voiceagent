@@ -116,11 +116,20 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "remove_order_item",
-            "description": "Remove one SKU from the draft order.",
+            "description": (
+                "Remove one line from the current draft order. Pass sku_code when known, "
+                "or product_query with the product name the retailer used (for example "
+                "'Saffola Gold 1 litre'). Use this whenever the retailer says remove, "
+                "hatao, nikal do, delete or cancel a draft line. Do not escalate a routine "
+                "draft-line removal to a human."
+            ),
             "parameters": {
                 "type": "object",
-                "properties": {"sku_code": {"type": "string"}},
-                "required": ["sku_code"],
+                "properties": {
+                    "sku_code": {"type": "string"},
+                    "product_query": {"type": "string"},
+                    "pack_size": {"type": "string"},
+                },
             },
         },
     },
@@ -201,7 +210,11 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "escalate_to_human",
-            "description": "Escalate an unsupported question or sensitive issue to a human.",
+            "description": (
+                "Escalate an unsupported question, sensitive issue or policy exception to a "
+                "human. Do not use this for routine draft-order edits, which the order tools "
+                "can perform."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {"reason": {"type": "string"}},
@@ -505,7 +518,7 @@ async def _execute(
         ):
             sku_arg = None
         query_arg = args.get("product_query")
-        if name == "set_order_item" and not query_arg:
+        if not query_arg and name in {"set_order_item", "remove_order_item"}:
             query_arg = ctx.last_user_text or None
         if ctx.order_id is None and name == "set_order_item":
             order = await sales_service.create_draft_order(
@@ -528,6 +541,7 @@ async def _execute(
                 organization_id=ctx.organization_id,
                 sku_code=sku_arg,
                 product_query=query_arg,
+                pack_size=args.get("pack_size"),
             )
             summary = await sales_service.remove_order_item(
                 session,

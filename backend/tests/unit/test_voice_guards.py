@@ -126,6 +126,31 @@ def test_language_enforcement_note_forbids_mirroring_the_old_script() -> None:
     assert "Indian English" in note
     assert "Telugu" in note
     assert "Do not mirror" in note
+    assert "Hinglish" in note
+
+
+def test_english_reply_guard_rejects_hinglish_drift() -> None:
+    drifted = (
+        "Aapke pichle orders dekhte hue, Parachute Coconut Oil 200 ml kaafi chalta hai. "
+        "Is mahine aapko iski kitni sellable packs chahiye?"
+    )
+    assert reply_matches_language(drifted, "en-IN") is False
+    clean = "Thank you, your identity is confirmed. Which products are running low this month?"
+    assert reply_matches_language(clean, "en-IN") is True
+
+
+def test_english_system_prompt_does_not_encourage_hinglish() -> None:
+    ctx = TurnContext(
+        organization_id=uuid4(),
+        retailer_id=uuid4(),
+        call_session_id=uuid4(),
+        user_id=uuid4(),
+        retailer_name="Modern Kirana Store",
+        language_code="en-IN",
+    )
+    prompt = system_prompt(ctx, {"retailer_name": "Modern Kirana Store"})
+    assert "no Hinglish" in prompt
+    assert "Use natural Hinglish where it fits" not in prompt
 
 
 def test_first_affirmative_does_not_verify_identity_before_the_question() -> None:

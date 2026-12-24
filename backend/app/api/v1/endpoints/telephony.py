@@ -699,6 +699,7 @@ async def twilio_stream(websocket: WebSocket, token: Annotated[str, Query(min_le
         max_call_seconds=settings.voice_max_call_seconds,
         auto_language=settings.voice_stt_auto_language,
         streaming_tts=settings.voice_streaming_tts,
+        channel=call_session.channel,
     )
     try:
         await runner.run()

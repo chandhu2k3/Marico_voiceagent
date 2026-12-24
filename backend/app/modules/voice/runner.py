@@ -110,9 +110,11 @@ class VoiceSessionRunner:
         max_call_seconds: int = 600,
         auto_language: bool = True,
         streaming_tts: bool = False,
+        channel: str = "browser_voice",
     ) -> None:
         self.ws = websocket
         self.client = client
+        self.channel = channel
         self.session_factory = session_factory
         self.vad_silence_ms = vad_silence_ms
         self.vad_threshold = vad_threshold
@@ -197,7 +199,7 @@ class VoiceSessionRunner:
                 "supported_languages": {
                     code: LANGUAGE_NAMES[code] for code in sorted(SUPPORTED_TTS_LANGUAGES)
                 },
-                "channel": "browser_voice",
+                "channel": self.channel,
                 "disclaimer": "Live browser audio session. This is not a PSTN telephone call.",
                 "capabilities": ["barge_in", "takeover", "language_switch"],
             }
@@ -427,6 +429,7 @@ class VoiceSessionRunner:
         self.ctx.last_user_text = text
 
         was_confirmed = self.ctx.language_confirmed
+        identity_was_verified = self.ctx.identity_verified
         requested = resolve_language_choice(
             text,
             language_code,
@@ -515,9 +518,9 @@ class VoiceSessionRunner:
             on_tool=on_tool,
         )
         llm_ms = int((time.perf_counter() - llm_start) * 1000)
-        if verified_now:
-            # Do not let the model jump straight to a product after identity.
-            # The next step is always an open discovery question.
+        if not identity_was_verified and self.ctx.identity_verified:
+            # This covers both the fast pre-check and verify_identity being
+            # called by the model during the turn.
             prompt = discovery_prompt(self.ctx.language_code)
             if prompt:
                 reply = prompt
@@ -831,10 +834,16 @@ class VoiceSessionRunner:
                     metrics={
                         "turns": self.turn_metrics,
                         "call_duration_ms": int((time.perf_counter() - self.started_at) * 1000),
-                        "channel": "browser_voice",
+                        "channel": self.channel,
                     },
                 )
                 await session.commit()
         except Exception:
             pass
-        await self.send({"type": "ended", "outcome": outcome, "metrics": self.turn_metrics})
+        # The call loop sets closed=True before finish(); allow the terminal
+        # event through once so clients can show the final outcome.
+        self.closed = False
+        try:
+            await self.send({"type": "ended", "outcome": outcome, "metrics": self.turn_metrics})
+        finally:
+            self.closed = True

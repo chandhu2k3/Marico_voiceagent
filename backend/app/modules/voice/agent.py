@@ -211,17 +211,107 @@ def detect_language_request(text: str) -> str | None:
     return detect_script_language(text)
 
 
+HINGLISH_MARKERS = frozenset(
+    {
+        "aap",
+        "aapka",
+        "aapke",
+        "aapki",
+        "aapko",
+        "abhi",
+        "agar",
+        "aur",
+        "batao",
+        "batayein",
+        "bhej",
+        "bhejo",
+        "bhi",
+        "chalta",
+        "chalti",
+        "chahiye",
+        "dena",
+        "dekha",
+        "dekhte",
+        "dekhi",
+        "dijiye",
+        "hai",
+        "hain",
+        "haan",
+        "ho",
+        "hoga",
+        "hogi",
+        "hua",
+        "hue",
+        "hui",
+        "hum",
+        "humne",
+        "ka",
+        "kaafi",
+        "kafi",
+        "kar",
+        "karein",
+        "karen",
+        "karna",
+        "karo",
+        "ke",
+        "ki",
+        "kitna",
+        "kitne",
+        "kitni",
+        "ko",
+        "kuch",
+        "lekin",
+        "liye",
+        "mahina",
+        "mahine",
+        "maine",
+        "mein",
+        "mera",
+        "meri",
+        "nahi",
+        "par",
+        "phir",
+        "pichhle",
+        "pichle",
+        "raha",
+        "rahe",
+        "rahi",
+        "sakta",
+        "sakte",
+        "sakti",
+        "saath",
+        "se",
+        "sirf",
+        "tak",
+        "thoda",
+        "toh",
+        "wala",
+        "wali",
+        "woh",
+        "yahi",
+        "yeh",
+        "zyada",
+    }
+)
+
+
+def looks_like_romanized_hindi(text: str) -> bool:
+    tokens = set(re.findall(r"[a-z]+", text.lower()))
+    return len(tokens & HINGLISH_MARKERS) >= 2
+
+
 def reply_matches_language(text: str, language_code: str) -> bool:
     """Check whether a reply is in the selected language's script.
 
-    English must contain no Indic script. For Indic languages, a different
-    Indic script is a hard mismatch; Latin-only text is tolerated because
-    Hinglish and product/brand names are common.
+    English must contain no Indic script and must not drift into romanized
+    Hindi/Hinglish. For Indic languages, a different Indic script is a hard
+    mismatch; Latin-only text is tolerated because Hinglish and product/brand
+    names are common.
     """
 
     detected = detect_script_language(text)
     if language_code == "en-IN":
-        return detected is None
+        return detected is None and not looks_like_romanized_hindi(text)
     expected = LANGUAGE_SCRIPT_CODES.get(language_code)
     if expected is None:
         return True
@@ -246,7 +336,8 @@ def language_enforcement_note(language_code: str) -> str:
             "Write the next reply only in Indian English using Latin script. Do not use "
             "Telugu, Hindi, Tamil, Devanagari or any Indic script, even if earlier turns "
             "used one. Do not mirror the previous language. Product and brand names may "
-            "stay in Latin."
+            "stay in Latin. Do not write Hinglish or romanized Hindi words such as aapke, "
+            "chahiye, hai, kitni or mahine."
         )
     script = LANGUAGE_SCRIPTS.get(language_code, "its native script")
     return (
@@ -274,14 +365,20 @@ async def enforce_reply_language(
 
     name = LANGUAGE_NAMES.get(language_code, language_code)
     script = LANGUAGE_SCRIPTS.get(language_code, "its native script")
+    editor_rule = (
+        "If the reply contains Hinglish or romanized Hindi, translate it into natural "
+        "Indian English; do not leave Hindi words in Latin script. "
+        if language_code == "en-IN"
+        else ""
+    )
     messages = [
         {
             "role": "system",
             "content": (
                 f"You are a language editor. Rewrite the assistant reply in {name} using "
-                f"{script} script. Preserve every fact, number, product name, pack size and "
-                "question exactly. Do not add or remove information. Output only the "
-                "rewritten reply, with no quotes or explanation."
+                f"{script} script. {editor_rule}Preserve every fact, number, product name, "
+                "pack size and question exactly. Do not add or remove information. Output "
+                "only the rewritten reply, with no quotes or explanation."
             ),
         },
         {"role": "user", "content": text},
@@ -372,6 +469,13 @@ def system_prompt(ctx: TurnContext, extra: dict[str, Any]) -> str:
         brief_state = "\n".join(f"- {line}" for line in brief_lines)
     else:
         brief_state = "No verified brief yet. Verify identity before using purchase history."
+    tone_rule = (
+        "Sound like a warm, efficient Indian sales representative. Use natural Indian "
+        "English only; no Hinglish or Hindi words."
+        if ctx.language_code == "en-IN"
+        else "Sound like a warm, efficient Indian sales representative. Use natural Hinglish "
+        "where it fits."
+    )
     return f"""You are Riya, a Marico General Trade sales representative on a live browser voice call with a retailer. Today is {date.today().isoformat()}.
 
 CALL CONTEXT
@@ -390,7 +494,7 @@ RETAILER BRIEF (verified, use this before asking basic questions)
 
 HOW TO SPEAK
 - Reply in {language_name}. If the retailer asks to switch to another supported language, switch immediately and continue in that language. Never say you can only speak Hindi and English.
-- Sound like a warm, efficient Indian sales representative. Use natural Hinglish where it fits.
+- {tone_rule}
 - Maximum two short sentences and about 35 spoken words per turn, except an order read-back.
 - Ask exactly one question per turn.
 - Do not repeat information the retailer just gave. If they said stock is low, move to quantities.

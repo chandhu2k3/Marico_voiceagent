@@ -574,6 +574,19 @@ class VoiceSessionRunner:
         lowered = reply.lower()
         if "?" not in reply:
             return False
+        # A statement confirming the identity (for example the discovery
+        # handoff) is not a new identity question, even if the sentence also
+        # asks what the retailer needs this month.
+        for confirmation in (
+            "your identity is verified",
+            "your identity is confirmed",
+            "your identity has been verified",
+            "identity is verified",
+            "identity is confirmed",
+            "identity verified",
+            "identity confirmed",
+        ):
+            lowered = lowered.replace(confirmation, "")
         return any(
             marker in lowered
             for marker in ("naam", "नाम", "identity", "पहचान", "verify", "confirm your name")

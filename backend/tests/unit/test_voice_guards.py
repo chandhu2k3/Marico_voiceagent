@@ -153,6 +153,20 @@ def test_english_system_prompt_does_not_encourage_hinglish() -> None:
     assert "Use natural Hinglish where it fits" not in prompt
 
 
+def test_identity_confirmation_handoff_is_not_mistaken_for_an_identity_question() -> None:
+    runner = _runner(FakeWebSocket())
+    handoff = (
+        "Thank you, your identity is confirmed. Which products are running low, "
+        "or what do you need this month?"
+    )
+    assert runner._reply_asks_identity(handoff) is False
+    assert (
+        runner._reply_asks_identity("Your identity is verified. Could you confirm your name?")
+        is True
+    )
+    assert runner._reply_asks_identity("Which products are running low this month?") is False
+
+
 def test_first_affirmative_does_not_verify_identity_before_the_question() -> None:
     ws = FakeWebSocket()
     runner = _runner(ws)

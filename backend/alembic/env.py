@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 
 import app.db.registry  # noqa: F401
 from alembic import context
-from app.core.config import get_settings
+from app.core.config import get_settings, normalize_asyncpg_database_url
 from app.db.base import Base
 
 config = context.config
@@ -25,7 +25,10 @@ if not database_url:
         or os.environ.get("DATABASE_URL")
         or settings.database_url
     )
-config.set_main_option("sqlalchemy.url", database_url)
+config.set_main_option(
+    "sqlalchemy.url",
+    normalize_asyncpg_database_url(database_url).replace("%", "%%"),
+)
 
 target_metadata = Base.metadata
 

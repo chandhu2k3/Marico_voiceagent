@@ -9,6 +9,7 @@ import structlog
 from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.api.v1.router import api_router
@@ -35,7 +36,7 @@ def create_app(app_settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         engine = create_engine(current)
-        redis = create_redis(current)
+        redis: Redis | None = create_redis(current) if current.redis_enabled else None
 
         app.state.settings = current
         app.state.db_engine = engine
@@ -103,7 +104,8 @@ def create_app(app_settings: Settings | None = None) -> FastAPI:
                 callback_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await callback_task
-            await redis.aclose()
+            if redis is not None:
+                await redis.aclose()
             await engine.dispose()
             logger.info("application_stopped")
 

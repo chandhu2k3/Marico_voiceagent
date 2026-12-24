@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000";
+import { API_BASE, websocketBaseUrl } from "../../lib/api/base";
+
 const DEMO_EMAIL = "admin@marico-demo.com";
 const DEMO_PASSWORD = "MaricoDemo!2026";
 
@@ -864,7 +865,7 @@ export function LiveConsole() {
         `/voice/sessions/${response.session_id}/ticket`,
         { method: "POST" },
       );
-      const socketBase = API_BASE.replace(/^http/, "ws");
+      const socketBase = websocketBaseUrl();
       const socket = new WebSocket(
         `${socketBase}/api/v1/voice/sessions/${response.session_id}/stream?ticket=${encodeURIComponent(realtime.ticket)}`,
       );

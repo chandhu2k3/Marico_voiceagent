@@ -1,0 +1,13 @@
+.git
+.vercel
+.env
+.env.*
+backend/.venv
+backend/.pytest_cache
+backend/.ruff_cache
+backend/.mypy_cache
+backend/**/__pycache__
+frontend/node_modules
+frontend/.next
+frontend/coverage
+*.log

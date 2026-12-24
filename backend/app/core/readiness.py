@@ -34,7 +34,7 @@ class ReadinessChecker:
     telephony, voice, LLM or OMS providers are configured or live.
     """
 
-    def __init__(self, engine: AsyncEngine, redis: Redis) -> None:
+    def __init__(self, engine: AsyncEngine, redis: Redis | None) -> None:
         self._engine = engine
         self._redis = redis
 
@@ -63,6 +63,8 @@ class ReadinessChecker:
         return CheckResult(status="ok", latency_ms=_elapsed_ms(started))
 
     async def _check_redis(self) -> CheckResult:
+        if self._redis is None:
+            return CheckResult(status="ok", latency_ms=0.0, detail="disabled")
         started = perf_counter()
         try:
             pong = await self._redis.ping()

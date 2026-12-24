@@ -21,6 +21,7 @@ def test_safe_defaults() -> None:
     assert settings.default_currency == "INR"
     assert settings.database_url == "postgresql+asyncpg://marico:marico@127.0.0.1:5432/marico"
     assert settings.redis_url == "redis://127.0.0.1:6379/0"
+    assert settings.redis_enabled is True
     assert settings.database_connect_timeout_seconds == 5
     assert settings.redis_connect_timeout_seconds == 5
 
@@ -32,6 +33,20 @@ def test_database_url_is_normalized_to_asyncpg() -> None:
     )
 
     assert settings.database_url == "postgresql+asyncpg://user:pass@localhost:5432/marico"
+
+
+def test_database_url_strips_libpq_only_query_parameters() -> None:
+    settings = Settings(
+        _env_file=None,
+        database_url=(
+            "postgresql://user:pass@example.neon.tech/neondb"
+            "?sslmode=require&channel_binding=require&application_name=marico"
+        ),
+    )
+
+    assert settings.database_url == (
+        "postgresql+asyncpg://user:pass@example.neon.tech/neondb?application_name=marico"
+    )
 
 
 def test_recording_requires_policy_approval() -> None:

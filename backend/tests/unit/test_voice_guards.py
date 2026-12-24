@@ -128,7 +128,6 @@ def test_language_enforcement_note_forbids_mirroring_the_old_script() -> None:
     assert "Do not mirror" in note
 
 
-
 def test_first_affirmative_does_not_verify_identity_before_the_question() -> None:
     ws = FakeWebSocket()
     runner = _runner(ws)

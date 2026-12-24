@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000";
+import { API_BASE } from "../../lib/api/base";
+
 const DEMO_EMAIL = "admin@marico-demo.com";
 const DEMO_PASSWORD = "MaricoDemo!2026";
 

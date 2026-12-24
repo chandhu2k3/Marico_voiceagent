@@ -5,7 +5,12 @@ from collections.abc import Iterator
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.readiness import CheckResult, ReadinessReport, get_readiness_checker
+from app.core.readiness import (
+    CheckResult,
+    ReadinessChecker,
+    ReadinessReport,
+    get_readiness_checker,
+)
 from app.main import app
 
 
@@ -94,6 +99,15 @@ def test_readiness_reports_dependency_failure(client: TestClient) -> None:
     assert body["status"] == "not_ready"
     assert body["checks"]["redis"]["status"] == "error"
     assert body["checks"]["redis"]["detail"] == "ConnectionError"
+
+
+async def test_disabled_redis_is_reported_ready_and_explicit() -> None:
+    checker = ReadinessChecker(engine=None, redis=None)  # type: ignore[arg-type]
+
+    result = await checker._check_redis()
+
+    assert result.status == "ok"
+    assert result.detail == "disabled"
 
 
 def test_cors_preflight_allows_frontend_origin(client: TestClient) -> None:

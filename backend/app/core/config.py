@@ -2,11 +2,34 @@ from __future__ import annotations
 
 from functools import lru_cache
 from typing import Literal
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_SECRET = "change-me-in-non-production-use-32-bytes"
+
+
+def normalize_asyncpg_database_url(value: str) -> str:
+    if value.startswith("postgres://"):
+        value = value.replace("postgres://", "postgresql+asyncpg://", 1)
+    elif value.startswith("postgresql://"):
+        value = value.replace("postgresql://", "postgresql+asyncpg://", 1)
+
+    # Managed providers (e.g. Neon) append libpq-only query parameters.
+    # SQLAlchemy forwards unknown query arguments to asyncpg.connect(),
+    # which rejects channel_binding/sslmode; asyncpg negotiates TLS itself.
+    parts = urlsplit(value)
+    if parts.query:
+        query = [
+            (key, item)
+            for key, item in parse_qsl(parts.query, keep_blank_values=True)
+            if key.lower() not in {"channel_binding", "sslmode"}
+        ]
+        value = urlunsplit(
+            (parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment)
+        )
+    return value
 
 
 class Settings(BaseSettings):
@@ -47,6 +70,7 @@ class Settings(BaseSettings):
     database_connect_timeout_seconds: int = Field(default=5, ge=1, le=30)
     database_echo: bool = False
     redis_url: str = "redis://127.0.0.1:6379/0"
+    redis_enabled: bool = True
     redis_connect_timeout_seconds: int = Field(default=5, ge=1, le=30)
 
     # Platform primitives
@@ -162,11 +186,7 @@ class Settings(BaseSettings):
     @field_validator("database_url")
     @classmethod
     def normalize_database_url(cls, value: str) -> str:
-        if value.startswith("postgres://"):
-            return value.replace("postgres://", "postgresql+asyncpg://", 1)
-        if value.startswith("postgresql://"):
-            return value.replace("postgresql://", "postgresql+asyncpg://", 1)
-        return value
+        return normalize_asyncpg_database_url(value)
 
     @model_validator(mode="after")
     def enforce_safety_policy(self) -> Settings:

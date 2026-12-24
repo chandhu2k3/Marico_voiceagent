@@ -46,7 +46,10 @@ This repository now contains the Phase 1–2 platform foundation, a Phase 3 data
 
 ## Demo credentials
 
-Local synthetic demo only:
+**Hosted demo:** https://marico-voiceagent.vercel.app (same credentials below).
+**Hosting notes and limits:** `docs/deployment/vercel.md`.
+
+Local and hosted synthetic demo only:
 
 ```text
 Email:    admin@marico-demo.com

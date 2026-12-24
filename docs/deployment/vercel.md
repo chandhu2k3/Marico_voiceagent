@@ -57,6 +57,21 @@ Both scripts and Alembic now normalize libpq-only query parameters (`sslmode`, `
 - **No live PSTN yet:** telephony adapters remain configured as `mock`; this deployment is the hosted browser-voice prototype.
 - **First production deploy:** Vercel Services is in Beta; the build produced Next.js functions and a 36 MB Python FastAPI function.
 
+## Verification on the hosted deployment
+
+Verified against `https://marico-voiceagent.vercel.app` after the Neon import and final deployment:
+
+- `GET /api/v1/health/live` → `200`, `environment=production`, `voice_adapter=sarvam`, `llm_adapter=sarvam`.
+- `GET /api/v1/health/ready` → `200`, `status=ready`, `database=ok`, `redis=ok (detail: disabled)`.
+- Login with the demo admin → `200`; Neon contains 100 retailers, 20 packs, 1,000 purchase rows, 200 inventory lines, 3 DNC suppressions and 19 scenarios.
+- Hosted WebSocket browser-voice smoke over `wss://marico-voiceagent.vercel.app`:
+  - greeting audio received (20+ streaming chunks);
+  - “Please speak in English.” → language event `en-IN`; English reply;
+  - identity confirmation → `verify_identity` tool, then the English discovery handoff;
+  - `{"type":"end"}` → `ended` event with outcome `no_order`.
+
+Backend suite after the hosted fixes: **105 tests pass**; Ruff, Ruff format and Mypy pass. Frontend typecheck, lint and production build pass.
+
 ## Previews and future updates
 
 GitHub pushes to `main` deploy production. Preview deployments share the same Neon database in this setup; do not run destructive tests against that database. For a fully isolated preview database, create a separate Neon branch/resource and give Preview its own `DATABASE_URL`.

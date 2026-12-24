@@ -27,6 +27,8 @@ The repository is public, so these resolve today:
   `https://github.com/chandhu2k3/Marico_voiceagent/blob/main/docs/presentation/MARICO_Solution_Presentation.pdf`
 - Scalability approach (3 slides):
   `https://github.com/chandhu2k3/Marico_voiceagent/blob/main/docs/presentation/MARICO_Scalability_Approach.pdf`
+- Hosted live browser demo:
+  `https://marico-voiceagent.vercel.app`
 - GitHub repository:
   `https://github.com/chandhu2k3/Marico_voiceagent`
 - Supporting TPM review:

@@ -184,78 +184,227 @@ const scenarioChips = [
   "Mujhe dobara call mat karna.",
 ];
 
+const CAPTURE_SAMPLE_RATE = 16000;
+const VAD_VOICE_HINT = 0.008;
+const BARGE_IN_RMS = 0.03;
+
+const PCM_WORKLET_SOURCE = `
+class MaricoPcmCapture extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.buffer = new Float32Array(1600);
+    this.count = 0;
+    this.phase = 0;
+    this.ratio = sampleRate / 16000;
+  }
+
+  process(inputs) {
+    const input = inputs[0];
+    const channel = input && input[0];
+    if (!channel) return true;
+    for (let i = 0; i < channel.length; i += 1) {
+      this.phase += 1;
+      if (this.phase < this.ratio) continue;
+      this.phase -= this.ratio;
+      this.buffer[this.count] = channel[i];
+      this.count += 1;
+      if (this.count >= this.buffer.length) {
+        let sum = 0;
+        for (let j = 0; j < this.buffer.length; j += 1) {
+          sum += this.buffer[j] * this.buffer[j];
+        }
+        const frame = this.buffer;
+        this.buffer = new Float32Array(1600);
+        this.count = 0;
+        this.port.postMessage(
+          { type: "frame", samples: frame, rms: Math.sqrt(sum / frame.length) },
+          [frame.buffer],
+        );
+      }
+    }
+    return true;
+  }
+}
+registerProcessor("marico-pcm-capture", MaricoPcmCapture);
+`;
+
 class MicCapture {
   private context: AudioContext | null = null;
   private stream: MediaStream | null = null;
   private processor: ScriptProcessorNode | null = null;
+  private workletNode: AudioWorkletNode | null = null;
+  private mute: GainNode | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
+  private workletUrl: string | null = null;
   private pending: number[] = [];
   private loudFrames = 0;
   private speakingCheck: () => boolean = () => false;
 
-  async start(onChunk: (chunk: ArrayBuffer) => void, onBargeIn: () => void, speakingCheck: () => boolean) {
+  async start(
+    onChunk: (chunk: ArrayBuffer) => void,
+    onBargeIn: () => void,
+    speakingCheck: () => boolean,
+    onLevel: (rms: number) => void,
+    onEnded: () => void,
+  ) {
     this.speakingCheck = speakingCheck;
-    this.stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-        channelCount: 1,
-      },
-    });
-    const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new Error("Microphone requires HTTPS or localhost in this browser.");
+    }
+    const Ctor =
+      window.AudioContext ??
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    // Create and resume the context while the click still has user
+    // activation; awaiting the permission prompt can lose it in Safari.
     this.context = new Ctor();
+    const resumePromise = this.context.resume().catch(() => undefined);
+    try {
+      try {
+        this.stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+            channelCount: 1,
+          },
+        });
+      } catch (caught) {
+        // Some browsers/drivers reject enhanced constraints outright. Retry
+        // with the browser default input before surfacing the error.
+        if (caught instanceof DOMException && caught.name === "NotAllowedError") throw caught;
+        this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      }
+    } catch (caught) {
+      await this.context?.close().catch(() => undefined);
+      this.context = null;
+      throw caught;
+    }
+    await resumePromise;
+    const track = this.stream.getAudioTracks()[0];
+    if (!track) {
+      await this.context.close().catch(() => undefined);
+      this.context = null;
+      throw new Error("No microphone input track was found.");
+    }
+    track.addEventListener("ended", onEnded);
+    if (this.context.state === "suspended") {
+      await this.context.resume().catch(() => undefined);
+    }
     this.source = this.context.createMediaStreamSource(this.stream);
-    this.processor = this.context.createScriptProcessor(2048, 1, 1);
     const mute = this.context.createGain();
     mute.gain.value = 0;
-    const ratio = this.context.sampleRate / 16000;
+    this.mute = mute;
 
-    this.processor.onaudioprocess = (event) => {
-      const input = event.inputBuffer.getChannelData(0);
-      let sum = 0;
-      for (let i = 0; i < input.length; i += 1) {
-        sum += input[i] * input[i];
+    let usingWorklet = false;
+    if (this.context.audioWorklet && typeof AudioWorkletNode !== "undefined") {
+      try {
+        const blob = new Blob([PCM_WORKLET_SOURCE], { type: "application/javascript" });
+        this.workletUrl = URL.createObjectURL(blob);
+        await this.context.audioWorklet.addModule(this.workletUrl);
+        const node = new AudioWorkletNode(this.context, "marico-pcm-capture", {
+          numberOfInputs: 1,
+          numberOfOutputs: 1,
+          outputChannelCount: [1],
+        });
+        this.workletNode = node;
+        node.port.onmessage = (event: MessageEvent) => {
+          if (this.workletNode !== node) return;
+          const data = event.data as { type?: string; samples?: Float32Array; rms?: number };
+          if (data.type !== "frame" || !data.samples) return;
+          this.emitFrame(data.samples, Number(data.rms ?? 0), onBargeIn, onChunk, onLevel);
+        };
+        this.source.connect(node);
+        node.connect(mute);
+        usingWorklet = true;
+      } catch {
+        this.releaseWorklet();
       }
-      const rms = Math.sqrt(sum / input.length);
-      if (this.speakingCheck() && rms > 0.055) {
-        this.loudFrames += 1;
-        if (this.loudFrames >= 2) {
-          this.loudFrames = 0;
-          onBargeIn();
-        }
-      } else {
-        this.loudFrames = 0;
-      }
-      for (let i = 0; i < input.length; i += ratio) {
-        this.pending.push(input[Math.floor(i)]);
-      }
-      while (this.pending.length >= 1600) {
-        const frame = this.pending.splice(0, 1600);
-        const pcm = new Int16Array(frame.length);
-        for (let i = 0; i < frame.length; i += 1) {
-          const value = Math.max(-1, Math.min(1, frame[i]));
-          pcm[i] = value < 0 ? value * 0x8000 : value * 0x7fff;
-        }
-        onChunk(pcm.buffer);
-      }
-    };
+    }
 
-    this.source.connect(this.processor);
-    this.processor.connect(mute);
+    if (!usingWorklet) {
+      // Fallback for browsers without AudioWorklet support.
+      this.processor = this.context.createScriptProcessor(2048, 1, 1);
+      this.processor.onaudioprocess = (event) => {
+        const input = event.inputBuffer.getChannelData(0);
+        const ratio = this.context!.sampleRate / CAPTURE_SAMPLE_RATE;
+        for (let i = 0; i < input.length; i += ratio) {
+          this.pending.push(input[Math.floor(i)]);
+        }
+        while (this.pending.length >= 1600) {
+          const frame = Float32Array.from(this.pending.splice(0, 1600));
+          this.emitFrame(frame, undefined, onBargeIn, onChunk, onLevel);
+        }
+      };
+      this.source.connect(this.processor);
+      this.processor.connect(mute);
+    }
+
     mute.connect(this.context.destination);
+    if (this.context.state !== "running") {
+      await this.context.resume().catch(() => undefined);
+    }
+  }
+
+  private emitFrame(
+    samples: Float32Array,
+    measuredRms: number | undefined,
+    onBargeIn: () => void,
+    onChunk: (chunk: ArrayBuffer) => void,
+    onLevel: (rms: number) => void,
+  ) {
+    let rms = measuredRms;
+    if (rms === undefined) {
+      let sum = 0;
+      for (let i = 0; i < samples.length; i += 1) sum += samples[i] * samples[i];
+      rms = Math.sqrt(sum / samples.length);
+    }
+    if (this.speakingCheck() && rms > BARGE_IN_RMS) {
+      this.loudFrames += 1;
+      if (this.loudFrames >= 2) {
+        this.loudFrames = 0;
+        onBargeIn();
+      }
+    } else {
+      this.loudFrames = 0;
+    }
+    onLevel(rms);
+    const pcm = new Int16Array(samples.length);
+    for (let i = 0; i < samples.length; i += 1) {
+      const value = Math.max(-1, Math.min(1, samples[i]));
+      pcm[i] = value < 0 ? value * 0x8000 : value * 0x7fff;
+    }
+    onChunk(pcm.buffer);
+  }
+
+  private releaseWorklet() {
+    if (this.workletNode) {
+      this.workletNode.port.onmessage = null;
+      this.workletNode.disconnect();
+      this.workletNode = null;
+    }
+    if (this.workletUrl) {
+      URL.revokeObjectURL(this.workletUrl);
+      this.workletUrl = null;
+    }
   }
 
   stop() {
+    this.releaseWorklet();
     this.processor?.disconnect();
     this.source?.disconnect();
-    this.stream?.getTracks().forEach((track) => track.stop());
+    this.mute?.disconnect();
+    this.stream?.getTracks().forEach((track) => {
+      track.onended = null;
+      track.stop();
+    });
     void this.context?.close();
     this.context = null;
     this.stream = null;
     this.processor = null;
+    this.mute = null;
     this.source = null;
     this.pending = [];
+    this.loudFrames = 0;
   }
 }
 
@@ -299,6 +448,9 @@ export function LiveConsole() {
   const [callState, setCallState] = useState<"idle" | "connecting" | "active" | "ended">("idle");
   const [agentState, setAgentState] = useState("idle");
   const [micOn, setMicOn] = useState(false);
+  const [micLevel, setMicLevel] = useState(0);
+  const [micHeard, setMicHeard] = useState(false);
+  const [micNoSignal, setMicNoSignal] = useState(false);
   const [wsReady, setWsReady] = useState(false);
   const [transcript, setTranscript] = useState<TranscriptEntry[]>([]);
   const [toolEvents, setToolEvents] = useState<ToolEvent[]>([]);
@@ -318,6 +470,9 @@ export function LiveConsole() {
 
   const wsRef = useRef<WebSocket | null>(null);
   const micRef = useRef<MicCapture | null>(null);
+  const lastMicLevelUiRef = useRef(0);
+  const lastMicHeardAtRef = useRef(0);
+  const micStartedAtRef = useRef(0);
   const agentSpeakingRef = useRef(false);
   const ignoreAudioRef = useRef(false);
   const activeTurnRef = useRef(0);
@@ -490,6 +645,16 @@ export function LiveConsole() {
     }, 1000);
     return () => window.clearInterval(timer);
   }, [callState]);
+
+  useEffect(() => {
+    if (!micOn) return;
+    const timer = window.setInterval(() => {
+      const heard = Date.now() - lastMicHeardAtRef.current < 1400;
+      setMicHeard(heard);
+      setMicNoSignal(!heard && Date.now() - micStartedAtRef.current > 4000);
+    }, 350);
+    return () => window.clearInterval(timer);
+  }, [micOn]);
 
   useEffect(
     () => () => {
@@ -795,8 +960,7 @@ export function LiveConsole() {
         setQueueMessage("Queue: call ended. Starting the next retailer…");
         void advanceCampaign();
       } else {
-        micRef.current?.stop();
-        setMicOn(false);
+        stopMic();
         if (callbackIdRef.current) {
           callbackIdRef.current = null;
           setCallbackId(null);
@@ -840,7 +1004,6 @@ export function LiveConsole() {
     setHumanTakeover(false);
     humanTakeoverRef.current = false;
     ignoreAudioRef.current = false;
-    // eslint-disable-next-line react-hooks/purity
     callStartedAtRef.current = Date.now();
     setCallSeconds(0);
     setCallState("connecting");
@@ -882,8 +1045,7 @@ export function LiveConsole() {
           return;
         }
         setCallState((previous) => (previous === "ended" ? previous : "ended"));
-        micRef.current?.stop();
-        setMicOn(false);
+        stopMic();
         if (callbackIdRef.current) {
           callbackIdRef.current = null;
           setCallbackId(null);
@@ -923,15 +1085,28 @@ export function LiveConsole() {
     }
   }
 
+  function stopMic() {
+    micRef.current?.stop();
+    micRef.current = null;
+    setMicOn(false);
+    setMicLevel(0);
+    setMicHeard(false);
+    setMicNoSignal(false);
+  }
+
   async function toggleMic() {
     if (micOn) {
-      micRef.current?.stop();
-      micRef.current = null;
-      setMicOn(false);
+      stopMic();
       return;
     }
     try {
       const capture = new MicCapture();
+      lastMicLevelUiRef.current = 0;
+      lastMicHeardAtRef.current = 0;
+      micStartedAtRef.current = Date.now();
+      setMicLevel(0);
+      setMicHeard(false);
+      setMicNoSignal(false);
       await capture.start(
         (chunk) => {
           if (wsRef.current?.readyState === WebSocket.OPEN) wsRef.current.send(chunk);
@@ -943,6 +1118,20 @@ export function LiveConsole() {
           }
         },
         () => agentSpeakingRef.current || hasPendingAudio(),
+        (rms) => {
+          const now = performance.now();
+          if (rms >= VAD_VOICE_HINT) {
+            lastMicHeardAtRef.current = Date.now();
+          }
+          if (now - lastMicLevelUiRef.current >= 120) {
+            lastMicLevelUiRef.current = now;
+            setMicLevel(rms);
+          }
+        },
+        () => {
+          stopMic();
+          setError("Microphone disconnected. Re-enable the mic to continue.");
+        },
       );
       micRef.current = capture;
       setMicOn(true);
@@ -985,8 +1174,7 @@ export function LiveConsole() {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type: "end" }));
     }
-    micRef.current?.stop();
-    setMicOn(false);
+    stopMic();
     setHumanTakeover(false);
     humanTakeoverRef.current = false;
     resetAudioQueue();
@@ -1002,9 +1190,7 @@ export function LiveConsole() {
     setHumanTakeover(next);
     if (next) {
       resetAudioQueue();
-      micRef.current?.stop();
-      micRef.current = null;
-      setMicOn(false);
+      stopMic();
     }
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type: "takeover", active: next }));
@@ -1209,6 +1395,19 @@ export function LiveConsole() {
               >
                 {micOn ? "Mic on" : "Enable mic"}
               </button>
+              {micOn ? (
+                <span className="flex items-center gap-1.5 text-[10px] text-slate-400">
+                  <span className="relative h-1.5 w-16 overflow-hidden rounded-full bg-slate-800">
+                    <span
+                      className={`absolute inset-y-0 left-0 rounded-full ${micHeard ? "bg-emerald-400" : "bg-cyan-500"}`}
+                      style={{ width: `${Math.min(100, Math.round(micLevel * 800))}%` }}
+                    />
+                  </span>
+                  <span className={micNoSignal ? "text-amber-300" : micHeard ? "text-emerald-300" : ""}>
+                    {micHeard ? "Voice detected" : micNoSignal ? "No voice yet - check input device" : "Listening..."}
+                  </span>
+                </span>
+              ) : null}
               <button
                 onClick={toggleTakeover}
                 disabled={callState !== "active"}

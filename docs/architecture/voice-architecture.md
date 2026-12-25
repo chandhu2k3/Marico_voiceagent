@@ -101,7 +101,7 @@ The access token is validated as a normal JWT and the session must belong to the
 
 - Sample rate: 16 kHz, mono, signed 16-bit little-endian.
 - Frame size: 100 ms (1,600 samples, 3,200 bytes).
-- Speech threshold: RMS ≥ 0.022 (normalised).
+- Speech threshold: RMS ≥ 0.010 (normalised; lowered for quiet microphones).
 - Pre-roll: up to 300 ms before speech onset.
 - Minimum utterance: 450 ms.
 - End-of-speech: 550 ms of silence (`VOICE_VAD_SILENCE_MS`).

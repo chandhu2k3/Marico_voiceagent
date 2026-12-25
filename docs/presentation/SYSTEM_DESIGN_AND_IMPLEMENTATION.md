@@ -465,7 +465,7 @@ A repeat confirmation returns the existing confirmed order without a second outb
 
 ### 5.9 Barge-in, typed interruption and takeover
 
-- Server VAD detects speech energy while the agent is speaking (`RMS ≥ 0.022`).
+- Server VAD detects speech energy while the agent is speaking (`RMS ≥ 0.010`).
 - `begin_barge_in()` sets `cancel_speaking`, sends `{"type":"control","action":"stop_audio","turn_id":N}`, closes the streaming TTS socket, and sets state to `listening`.
 - The browser clears scheduled PCM sources, pauses the current WAV element, revokes queued WAV blobs, and sets `activeTurn = -1`.
 - Typed input during playback calls the same local reset and sends `barge_in` before the text, so it does not wait for the server round trip.

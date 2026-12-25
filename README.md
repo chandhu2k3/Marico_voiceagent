@@ -145,7 +145,7 @@ If the admin password was already set from an earlier run, use `backend/scripts/
 | `SARVAM_STT_MODEL` | Default `saaras:v4` |
 | `SARVAM_TTS_MODEL` / `SARVAM_TTS_SPEAKER` | Default `bulbul:v3` / `shubh` |
 | `VOICE_VAD_SILENCE_MS` | End-of-speech silence window, default 550 ms |
-| `VOICE_VAD_THRESHOLD` | Energy VAD threshold, default 0.022; lower is more sensitive on PSTN audio |
+| `VOICE_VAD_THRESHOLD` | Energy VAD threshold, default 0.010; lower is more sensitive on quiet microphones and PSTN audio |
 | `VOICE_NO_INPUT_SECONDS` | Silence window before a re-prompt, default 15 s |
 | `VOICE_MAX_CALL_SECONDS` | Hard call duration, default 600 s |
 | `VOICE_REALTIME_TICKET_TTL_SECONDS` | Browser WebSocket ticket lifetime, default 60 s |

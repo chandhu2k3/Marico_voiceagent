@@ -45,7 +45,7 @@ $env:TELEPHONY_PUBLIC_WSS_URL     = "wss://<public-host>"
 $env:VOICE_STREAMING_TTS   = "true"
 $env:VOICE_STT_AUTO_LANGUAGE = "true"
 $env:VOICE_MAX_CONCURRENT_CALLS = "100"
-$env:VOICE_VAD_THRESHOLD   = "0.022"
+$env:VOICE_VAD_THRESHOLD   = "0.010"
 ```
 
 Then start the backend from `backend/`:

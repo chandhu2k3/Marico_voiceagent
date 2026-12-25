@@ -132,7 +132,7 @@ class Settings(BaseSettings):
     sarvam_tts_sample_rate: int = 16000
     voice_max_turn_seconds: int = 20
     voice_vad_silence_ms: int = 550
-    voice_vad_threshold: float = Field(default=0.022, ge=0.001, le=0.5)
+    voice_vad_threshold: float = Field(default=0.010, ge=0.0005, le=0.5)
     voice_no_input_seconds: int = Field(default=15, ge=5, le=120)
     voice_max_call_seconds: int = Field(default=600, ge=60, le=3600)
     voice_realtime_ticket_ttl_seconds: int = Field(default=60, ge=10, le=300)

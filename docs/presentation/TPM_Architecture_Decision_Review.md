@@ -385,7 +385,7 @@ This is **application-level, database-backed load balancing**. It is accurate to
 When the retailer speaks while the agent is speaking:
 
 ```text
-speech energy detected (RMS ≥ 0.022) or client barge_in / typed text
+speech energy detected (RMS ≥ 0.010) or client barge_in / typed text
   → cancel_speaking = true
   → send {"type":"control","action":"stop_audio"}
   → close the streaming TTS socket

@@ -472,6 +472,7 @@ export function LiveConsole() {
   const micRef = useRef<MicCapture | null>(null);
   const lastMicLevelUiRef = useRef(0);
   const lastMicHeardAtRef = useRef(0);
+  const micEverHeardRef = useRef(false);
   const micStartedAtRef = useRef(0);
   const agentSpeakingRef = useRef(false);
   const ignoreAudioRef = useRef(false);
@@ -651,7 +652,7 @@ export function LiveConsole() {
     const timer = window.setInterval(() => {
       const heard = Date.now() - lastMicHeardAtRef.current < 1400;
       setMicHeard(heard);
-      setMicNoSignal(!heard && Date.now() - micStartedAtRef.current > 4000);
+      setMicNoSignal(!micEverHeardRef.current && Date.now() - micStartedAtRef.current > 4000);
     }, 350);
     return () => window.clearInterval(timer);
   }, [micOn]);
@@ -1103,6 +1104,7 @@ export function LiveConsole() {
       const capture = new MicCapture();
       lastMicLevelUiRef.current = 0;
       lastMicHeardAtRef.current = 0;
+      micEverHeardRef.current = false;
       micStartedAtRef.current = Date.now();
       setMicLevel(0);
       setMicHeard(false);
@@ -1122,6 +1124,7 @@ export function LiveConsole() {
           const now = performance.now();
           if (rms >= VAD_VOICE_HINT) {
             lastMicHeardAtRef.current = Date.now();
+            micEverHeardRef.current = true;
           }
           if (now - lastMicLevelUiRef.current >= 120) {
             lastMicLevelUiRef.current = now;
